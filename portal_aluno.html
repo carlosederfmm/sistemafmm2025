@@ -1,0 +1,714 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Portal do Aluno - Fundação Matias Machline</title>
+    <link rel="icon" type="image/png" href="https://www.fundacaomatiasmachline.org.br/wp-content/uploads/2020/04/icon2.png">
+    
+    <!-- Bibliotecas -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&display=swap" rel="stylesheet">
+    
+    <style>
+        body { font-family: 'Inter', sans-serif; background-color: #f0f2f5; -webkit-tap-highlight-color: transparent; }
+        
+        /* Variáveis FMM */
+        :root {
+            --fmm-blue-dark: #003c5b;
+            --fmm-blue-mid: #00638f;
+            --fmm-green-dark: #80a51b;
+            --fmm-green-light: #c8d400;
+        }
+
+        /* Classes Utilitárias */
+        .hidden-row { display: none; }
+        .expanded-row { display: table-row; animation: fadeIn 0.3s ease-in-out; }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(-5px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        .tab-active { border-bottom: 3px solid #003c5b; color: #003c5b; font-weight: 700; background-color: #eef6f9; }
+        .tab-inactive { color: #64748b; font-weight: 500; }
+        
+        /* Login Screen Styles */
+        .login-bg {
+            background-image: linear-gradient(rgba(0, 60, 91, 0.9), rgba(0, 60, 91, 0.8)), url('https://www.fundacaomatiasmachline.org.br/wp-content/uploads/2022/03/DJI_0295-scaled.jpg');
+            background-size: cover;
+            background-position: center;
+        }
+
+        /* --- ESTILOS DO SISTEMA DE RECUPERAÇÃO --- */
+        .accordion-btn {
+            background-color: white;
+            color: #003c5b;
+            cursor: pointer;
+            padding: 18px;
+            width: 100%;
+            border: 1px solid #e5e7eb;
+            text-align: left;
+            outline: none;
+            font-size: 1rem;
+            font-weight: bold;
+            transition: 0.4s;
+            border-radius: 8px;
+            margin-bottom: 8px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .accordion-btn.active, .accordion-btn:hover {
+            background-color: #f0f9ff;
+            border-color: #00638f;
+            color: #00638f;
+        }
+
+        .accordion-btn:after {
+            content: '+'; 
+            font-size: 1.2rem;
+            font-weight: bold;
+        }
+
+        .accordion-btn.active:after {
+            content: "-";
+        }
+
+        .panel {
+            padding: 0 18px;
+            background-color: white;
+            max-height: 0;
+            overflow: hidden;
+            transition: max-height 0.2s ease-out;
+            border-radius: 0 0 8px 8px;
+            margin-top: -8px;
+            margin-bottom: 15px;
+            border-left: 1px solid #e5e7eb;
+            border-right: 1px solid #e5e7eb;
+            border-bottom: 1px solid #e5e7eb;
+        }
+
+        .detalhe-prova {
+            padding: 15px 0;
+            border-bottom: 1px solid #f3f4f6;
+        }
+        .detalhe-prova:last-child { border-bottom: none; }
+
+        .sala-tag {
+            background-color: #003c5b;
+            color: white;
+            padding: 4px 8px;
+            border-radius: 4px;
+            font-weight: bold;
+            font-size: 0.8rem;
+            float: right;
+        }
+
+        /* Overlay Genérico */
+        .overlay-fixed {
+            background-color: rgba(0, 60, 91, 0.95);
+            backdrop-filter: blur(5px);
+        }
+    </style>
+</head>
+<body class="bg-gray-50 h-screen flex flex-col">
+
+    <!-- TELA DE LOGIN -->
+    <div id="login-screen" class="fixed inset-0 z-50 flex items-center justify-center p-4 login-bg">
+        <div class="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden transition-all duration-500 transform" id="login-card">
+            
+            <!-- Passo 1: Digitar RA -->
+            <div id="step-input" class="p-8">
+                <div class="text-center mb-8">
+                    <img src="https://upload.wikimedia.org/wikipedia/commons/a/a2/Logotipo_da_Funda%C3%A7%C3%A3o_Matias_Machline.png" alt="FMM" class="h-16 mx-auto mb-4 object-contain">
+                    <h2 class="text-2xl font-bold text-[#003c5b]">Portal do Aluno</h2>
+                    <p class="text-sm text-gray-500">Consulte seu boletim e desempenho.</p>
+                </div>
+
+                <div class="space-y-4">
+                    <div>
+                        <label class="block text-xs font-bold text-gray-500 uppercase mb-1 ml-1">Registro Acadêmico (RA)</label>
+                        <div class="relative">
+                            <i data-lucide="user" class="absolute left-3 top-3 w-5 h-5 text-gray-400"></i>
+                            <input type="tel" id="raInput" placeholder="Ex: 250123" class="w-full pl-10 pr-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-[#003c5b] outline-none text-lg font-bold text-gray-700 tracking-wide" onkeyup="checkEnter(event)">
+                        </div>
+                    </div>
+                    
+                    <button onclick="verifyStudent()" class="w-full py-3 bg-[#80a51b] hover:bg-[#6d8d16] text-white font-bold rounded-lg shadow-md transition flex justify-center items-center gap-2 text-lg">
+                        <span>Consultar</span>
+                        <i data-lucide="arrow-right" class="w-5 h-5"></i>
+                    </button>
+                </div>
+                
+                <p class="text-center text-xs text-gray-400 mt-6">Fundação Matias Machline &copy; 2025</p>
+            </div>
+
+            <!-- Passo 2: Confirmar Aluno -->
+            <div id="step-confirm" class="hidden p-8 bg-[#f8fafc]">
+                <div class="text-center">
+                    <h3 class="text-lg font-bold text-[#003c5b] mb-4">Confirme sua identidade</h3>
+                    
+                    <div class="bg-white p-6 rounded-xl shadow-sm border border-gray-200 mb-6 relative overflow-hidden">
+                        <div class="absolute top-0 left-0 w-full h-2 bg-[#003c5b]"></div>
+                        <img id="confirm-avatar" src="" class="w-24 h-24 rounded-full mx-auto border-4 border-white shadow-lg object-cover mb-3 bg-gray-200">
+                        <h4 id="confirm-name" class="text-xl font-bold text-gray-800 leading-tight mb-1">Nome do Aluno</h4>
+                        <p id="confirm-class" class="text-sm font-medium text-[#00638f] mb-1">Turma</p>
+                        <span id="confirm-ra" class="inline-block bg-gray-100 text-gray-500 text-xs px-2 py-1 rounded font-mono">RA: 0000</span>
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-3">
+                        <button onclick="resetLogin()" class="py-3 px-4 bg-white border border-gray-300 text-gray-600 font-bold rounded-lg hover:bg-gray-50 transition">
+                            Não sou eu
+                        </button>
+                        <button onclick="accessSystem()" class="py-3 px-4 bg-[#003c5b] text-white font-bold rounded-lg hover:bg-[#002a40] transition flex items-center justify-center gap-2">
+                            Acessar <i data-lucide="check" class="w-4 h-4"></i>
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Loading -->
+            <div id="step-loading" class="hidden p-12 text-center">
+                <div class="animate-spin rounded-full h-12 w-12 border-t-4 border-b-4 border-[#003c5b] mx-auto mb-4"></div>
+                <p class="text-[#003c5b] font-bold animate-pulse">Buscando dados...</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- APLICAÇÃO PRINCIPAL -->
+    <div id="app-content" class="hidden flex-col h-full">
+        
+        <!-- Navbar -->
+        <nav class="bg-[#003c5b] text-white shadow-lg sticky top-0 z-40 border-b-4 border-[#80a51b]">
+            <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+                <div class="flex flex-col md:flex-row justify-between md:h-20 py-3 md:py-0 items-center gap-3 md:gap-0">
+                    <div class="flex items-center gap-3 w-full md:w-auto justify-between md:justify-start">
+                        <div class="flex items-center gap-3">
+                            <img src="https://www.fundacaomatiasmachline.org.br/wp-content/uploads/2024/12/FMM-2-Branco-Monocromatico.png" alt="Logo FMM" class="h-8 md:h-12">
+                            <div class="border-l border-[#00638f] pl-3">
+                                <span class="text-[10px] md:text-xs text-gray-300 font-light uppercase tracking-wider block">Portal do Aluno</span>
+                                <span class="font-bold text-xs md:text-sm tracking-tight text-[#c8d400]">Sistema Acadêmico</span>
+                            </div>
+                        </div>
+                         <button onclick="logout()" class="md:hidden text-white/80 hover:text-white"><i data-lucide="log-out" class="w-5 h-5"></i></button>
+                    </div>
+                    <div class="flex items-center gap-3 w-full md:w-auto bg-[#002a40] md:bg-transparent p-2 md:p-0 rounded-lg md:rounded-none">
+                        <div class="h-10 w-10 rounded-full border-2 border-[#80a51b] shadow-sm flex-shrink-0 overflow-hidden bg-white">
+                            <img id="headerAvatar" src="" class="h-full w-full object-cover">
+                        </div>
+                        <div class="text-left flex-1">
+                            <p id="headerName" class="text-xs md:text-sm font-semibold text-white leading-tight">...</p>
+                            <div class="flex items-center gap-2">
+                                <p id="headerClass" class="text-[10px] md:text-xs text-[#c8d400]">...</p>
+                                <span class="hidden md:inline w-1 h-1 bg-gray-400 rounded-full"></span>
+                                <p id="headerRA" class="text-[10px] text-gray-300 font-mono">...</p>
+                            </div>
+                        </div>
+                        <button onclick="logout()" class="hidden md:flex ml-4 text-white/50 hover:text-white transition" title="Sair"><i data-lucide="log-out" class="w-5 h-5"></i></button>
+                    </div>
+                </div>
+            </div>
+        </nav>
+
+        <!-- Conteúdo -->
+        <main class="max-w-7xl mx-auto px-2 sm:px-6 lg:px-8 py-4 md:py-8 w-full flex-1">
+            
+            <div class="flex flex-col md:flex-row justify-between items-start md:items-end gap-4 mb-6">
+                <div class="flex-1">
+                    <h1 class="text-xl md:text-3xl font-bold text-[#003c5b]">Boletim Escolar 2025</h1>
+                    <p class="text-xs md:text-base text-gray-500 mt-1">Acompanhamento de Desempenho Acadêmico</p>
+                </div>
+                <!-- BOTÃO INTEGRADO -->
+                <button onclick="abrirRecuperacao()" class="bg-white border border-orange-200 hover:bg-orange-50 text-orange-700 px-4 py-2 rounded-lg text-xs md:text-sm font-bold transition shadow-sm flex items-center gap-2">
+                    <i data-lucide="map-pin" class="h-4 w-4"></i> <span>VERIFICAR RECUPERAÇÕES FINAIS</span>
+                </button>
+            </div>
+
+            <!-- Abas -->
+            <div class="bg-white rounded-t-xl shadow-sm border-b border-gray-200 flex overflow-x-auto no-scrollbar">
+                <button onclick="switchTab('medio')" id="tab-medio" class="tab-active flex-1 py-3 md:py-4 px-4 text-center transition-colors min-w-[140px] flex items-center justify-center gap-2 text-xs md:text-sm whitespace-nowrap">
+                    <i data-lucide="book-open" class="h-4 w-4"></i> Ensino Médio
+                </button>
+                <button onclick="switchTab('tecnico')" id="tab-tecnico" class="tab-inactive flex-1 py-3 md:py-4 px-4 text-center transition-colors min-w-[140px] flex items-center justify-center gap-2 text-xs md:text-sm whitespace-nowrap">
+                    <i data-lucide="cpu" class="h-4 w-4"></i> Ensino Técnico
+                </button>
+            </div>
+
+            <!-- Tabelas -->
+            <div class="bg-white rounded-b-xl shadow-lg overflow-hidden min-h-[400px] border border-gray-100">
+                <!-- Área Básica -->
+                <div id="view-medio" class="p-0">
+                    <div class="w-full overflow-x-auto">
+                        <table class="w-full text-xs md:text-sm text-left">
+                            <thead class="bg-gray-50 text-gray-500 uppercase font-bold tracking-wider">
+                                <tr>
+                                    <th class="px-4 py-3 bg-gray-50 text-[#003c5b] border-b">Disciplina</th>
+                                    <th class="hidden md:table-cell px-2 py-3 text-center border-b">1º Trim</th>
+                                    <th class="hidden md:table-cell px-2 py-3 text-center border-b">2º Trim</th>
+                                    <th class="hidden md:table-cell px-2 py-3 text-center border-b">3º Trim</th>
+                                    <th class="hidden md:table-cell px-2 py-3 text-center bg-gray-50 border-l border-b">M. Anual</th>
+                                    <th class="hidden md:table-cell px-2 py-3 text-center bg-gray-50 text-orange-600 border-b">Rec. Final</th>
+                                    <th class="hidden md:table-cell px-2 py-3 text-center bg-[#eef6f9] text-[#003c5b] border-l border-b font-extrabold">M. Final</th>
+                                    <th class="px-4 py-3 text-center bg-[#eef6f9] text-[#00638f] border-b w-[120px]">Situação</th>
+                                </tr>
+                            </thead>
+                            <tbody id="body-medio" class="divide-y divide-gray-100"></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- Área Técnica -->
+                <div id="view-tecnico" class="hidden p-0">
+                    <div class="flex flex-col items-center justify-center py-20 text-slate-400">
+                        <i data-lucide="hard-hat" class="w-16 h-16 mb-4 text-slate-200"></i>
+                        <p>Notas do Ensino Técnico em processamento.</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Resumo -->
+            <div class="mt-4 md:mt-6 bg-white p-4 rounded-xl shadow-sm border border-gray-200">
+                <div class="grid grid-cols-2 gap-4">
+                    <div class="text-center border-r border-gray-100">
+                        <span class="block text-2xl font-bold text-[#80a51b]" id="total-aprovacoes">--</span>
+                        <span class="text-xs text-gray-500 uppercase">Aprovadas</span>
+                    </div>
+                    <div class="text-center">
+                        <span class="block text-2xl font-bold text-orange-600" id="total-recuperacoes">--</span>
+                        <span class="text-xs text-gray-500 uppercase">Atenção</span>
+                    </div>
+                </div>
+            </div>
+
+        </main>
+
+        <footer class="bg-[#003c5b] text-gray-300 py-6 mt-8 text-center text-xs border-t-4 border-[#80a51b]">
+            <p>&copy; 2025 Fundação Matias Machline</p>
+        </footer>
+    </div>
+
+    <!-- MODAL DE RECUPERAÇÃO (OVERLAY) -->
+    <div id="overlay-recuperacao" class="hidden fixed inset-0 z-50 flex items-center justify-center overlay-fixed p-4">
+        <div class="bg-white rounded-2xl shadow-2xl w-full max-w-2xl max-h-[90vh] flex flex-col animate-fade-in">
+            <div class="p-6 bg-[#003c5b] text-white rounded-t-2xl flex justify-between items-start">
+                <div>
+                    <h2 class="text-xl font-bold">Locais de Prova</h2>
+                    <p class="text-sm opacity-80 mt-1" id="rec-aluno-info">Carregando...</p>
+                </div>
+                <button onclick="document.getElementById('overlay-recuperacao').classList.add('hidden')" class="text-white/70 hover:text-white transition">
+                    <i data-lucide="x" class="w-6 h-6"></i>
+                </button>
+            </div>
+            
+            <div id="rec-content" class="p-6 overflow-y-auto custom-scrollbar flex-1 bg-gray-50">
+                <!-- Conteúdo dinâmico aqui -->
+                <div class="flex flex-col items-center justify-center py-10 text-gray-400">
+                    <div class="animate-spin rounded-full h-8 w-8 border-t-2 border-b-2 border-gray-400 mb-2"></div>
+                    <p>Consultando ensalamento...</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- SUPABASE PRINCIPAL (BOLETIM) ---
+        const SB_URL = 'https://sikfohqafixxxfxtcrrq.supabase.co';
+        const SB_ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InNpa2ZvaHFhZml4eHhmeHRjcnJxIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTYzMTU0MTUsImV4cCI6MjA3MTg5MTQxNX0.bxhMsYdopLEVGVOyS_BJ5PPfRvfzTeQCJaF5YNHJ0Ho';
+        const supabase = window.supabase.createClient(SB_URL, SB_ANON);
+
+        // --- SUPABASE RECUPERAÇÃO (SISTEMA EXTERNO) ---
+        const REC_URL = 'https://cjxzztqzptlfpzohxttq.supabase.co';
+        const REC_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImNqeHp6dHF6cHRsZnB6b2h4dHRxIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NDc2NzM4NDAsImV4cCI6MjA2MzI0OTg0MH0.xM8wITqZCj04vGlpJZ-7On6at6FGdRjCw0FOGGAa23U';
+        const recuperacaoClient = window.supabase.createClient(REC_URL, REC_KEY);
+
+        // --- ESTADO ---
+        let foundStudent = null; 
+        
+        // --- INIT ---
+        document.addEventListener('DOMContentLoaded', () => {
+            lucide.createIcons();
+            document.getElementById('raInput').focus();
+        });
+
+        // --- LÓGICA DE RECUPERAÇÃO (CONSULTA DIRETA) ---
+        async function abrirRecuperacao() {
+            if (!foundStudent) return;
+            
+            const modal = document.getElementById('overlay-recuperacao');
+            const content = document.getElementById('rec-content');
+            const info = document.getElementById('rec-aluno-info');
+            const ra = foundStudent.alunos.ra;
+
+            modal.classList.remove('hidden');
+            info.innerText = `${foundStudent.alunos.nome} (${foundStudent.turmas.nome})`;
+            content.innerHTML = `
+                <div class="flex flex-col items-center justify-center py-12 text-gray-400">
+                    <div class="animate-spin rounded-full h-10 w-10 border-t-4 border-b-4 border-[#003c5b] mb-4"></div>
+                    <p class="font-medium text-gray-600">Consultando sistema de ensalamento...</p>
+                </div>
+            `;
+
+            try {
+                // CONSULTA DIRETA AO ENSALAMENTO (Já calculado no Backend externo)
+                const { data: meusAgendamentos, error: errEnsalamento } = await recuperacaoClient
+                    .from('ensalamentos')
+                    .select('*')
+                    .eq('aluno_ra', ra);
+
+                if (errEnsalamento) throw errEnsalamento;
+
+                // Renderizar Resultados
+                if (!meusAgendamentos || meusAgendamentos.length === 0) {
+                    content.innerHTML = `<div class="text-center py-10 text-gray-500"><i data-lucide="check-circle" class="w-12 h-12 mx-auto text-green-500 mb-2"></i><p>Nenhum registro encontrado no sistema de recuperação.</p><p class="text-xs mt-2">Você não possui agendamentos de prova.</p></div>`;
+                    lucide.createIcons();
+                } else {
+                    // Agrupar por data
+                    meusAgendamentos.sort((a,b) => new Date(a.data_prova) - new Date(b.data_prova));
+                    
+                    const agrupadoPorData = {};
+                    meusAgendamentos.forEach(p => {
+                        const dataFmt = formatarData(p.data_prova);
+                        if (!agrupadoPorData[dataFmt]) agrupadoPorData[dataFmt] = [];
+                        agrupadoPorData[dataFmt].push(p);
+                    });
+
+                    let html = '<div class="space-y-3">';
+                    for (const [data, provas] of Object.entries(agrupadoPorData)) {
+                        html += `
+                            <div class="border border-gray-200 rounded-lg overflow-hidden">
+                                <button class="accordion-btn w-full flex justify-between items-center p-4 bg-white hover:bg-gray-50 transition" onclick="this.nextElementSibling.classList.toggle('hidden'); this.classList.toggle('active')">
+                                    <span class="font-bold text-[#003c5b] flex items-center gap-2"><i data-lucide="calendar" class="w-4 h-4"></i> ${data}</span>
+                                </button>
+                                <div class="bg-white p-0 border-t border-gray-100 hidden">
+                        `;
+                        
+                        // Ordenar por horário
+                        provas.sort((a,b) => a.horario.localeCompare(b.horario));
+
+                        provas.forEach(p => {
+                            html += `
+                                <div class="detalhe-prova bg-white p-4 border-b border-gray-50 last:border-0 hover:bg-gray-50 transition">
+                                    <div class="flex justify-between items-start mb-2">
+                                        <div class="font-bold text-[#003c5b] text-lg">${p.horario}</div>
+                                        <span class="sala-tag bg-[#003c5b] text-white px-2 py-1 rounded text-xs font-bold shadow-sm">${p.sala}</span>
+                                    </div>
+                                    <div class="text-sm text-gray-600">Prova: <strong class="text-gray-800">${p.materias_snapshot}</strong></div>
+                                </div>
+                            `;
+                        });
+
+                        html += `</div></div>`;
+                    }
+                    html += '</div>';
+                    content.innerHTML = html;
+                    lucide.createIcons();
+                }
+
+            } catch (error) {
+                console.error(error);
+                content.innerHTML = `<div class="text-center py-10 text-red-500"><p>Erro ao consultar sistema de recuperação.</p><p class="text-xs mt-2 text-gray-400">Verifique sua conexão.</p></div>`;
+            }
+        }
+
+        function formatarData(dateString) {
+            if(!dateString) return "";
+            const [year, month, day] = dateString.split('-');
+            return `${day}/${month}/${year}`;
+        }
+
+        // --- LÓGICA DE LOGIN ---
+        async function verifyStudent() {
+            const raInput = document.getElementById('raInput').value.trim();
+            if (!raInput) return alert("Por favor, digite o RA.");
+
+            showStep('loading');
+
+            const { data: matriculas, error } = await supabase
+                .from('matriculas')
+                .select(`
+                    id,
+                    turma_id,
+                    turmas(nome),
+                    alunos!inner(ra, nome, foto_url, status_matricula)
+                `)
+                .eq('alunos.ra', raInput)
+                .eq('alunos.status_matricula', 'CURSANDO') 
+                .limit(1);
+
+            if (error || !matriculas || matriculas.length === 0) {
+                alert("Aluno não encontrado ou matrícula inativa. Verifique o RA.");
+                showStep('input');
+                return;
+            }
+
+            foundStudent = matriculas[0]; 
+
+            document.getElementById('confirm-name').innerText = foundStudent.alunos.nome;
+            document.getElementById('confirm-class').innerText = foundStudent.turmas.nome;
+            document.getElementById('confirm-ra').innerText = 'RA: ' + foundStudent.alunos.ra;
+            document.getElementById('confirm-avatar').src = formatDriveUrl(foundStudent.alunos.foto_url) || `https://ui-avatars.com/api/?name=${encodeURIComponent(foundStudent.alunos.nome)}`;
+            
+            showStep('confirm');
+        }
+
+        function accessSystem() {
+            if (!foundStudent) return;
+            document.getElementById('login-screen').classList.add('opacity-0', 'pointer-events-none');
+            document.getElementById('app-content').classList.remove('hidden');
+            loadStudentData(foundStudent);
+        }
+
+        function resetLogin() {
+            foundStudent = null;
+            document.getElementById('raInput').value = '';
+            showStep('input');
+        }
+
+        function logout() {
+            location.reload();
+        }
+
+        function showStep(step) {
+            ['input', 'confirm', 'loading'].forEach(s => {
+                document.getElementById(`step-${s}`).classList.add('hidden');
+            });
+            document.getElementById(`step-${step}`).classList.remove('hidden');
+        }
+
+        // --- CARREGAMENTO DE DADOS DO SISTEMA ---
+        async function loadStudentData(matricula) {
+            document.getElementById('headerName').innerText = matricula.alunos.nome;
+            document.getElementById('headerRA').innerText = 'Mat: ' + matricula.alunos.ra;
+            document.getElementById('headerClass').innerText = matricula.turmas.nome;
+            document.getElementById('headerAvatar').src = formatDriveUrl(matricula.alunos.foto_url) || `https://ui-avatars.com/api/?name=${encodeURIComponent(matricula.alunos.nome)}`;
+
+            const { data: notasTrim } = await supabase.from('notas_basica').select('*').eq('matricula_id', matricula.id);
+            const { data: notasAnual } = await supabase.from('anual_basica').select('*').eq('matricula_id', matricula.id);
+            const { data: disciplinas } = await supabase.from('disciplinas').select('id, nome').eq('area', 'BASICA').order('nome');
+
+            const reportData = [];
+            let aprovadas = 0;
+            let recuperacao = 0;
+
+            disciplinas.forEach(disc => {
+                const trimGrades = {
+                    t1: notasTrim.find(n => n.disciplina_id === disc.id && n.periodo === '1_TRIMESTRE') || {},
+                    t2: notasTrim.find(n => n.disciplina_id === disc.id && n.periodo === '2_TRIMESTRE') || {},
+                    t3: notasTrim.find(n => n.disciplina_id === disc.id && n.periodo === '3_TRIMESTRE') || {}
+                };
+                const anualGrade = notasAnual.find(n => n.disciplina_id === disc.id) || {};
+
+                let mAnual = anualGrade.mb;
+                if (mAnual === undefined || mAnual === null) {
+                    if (trimGrades.t1.nt && trimGrades.t2.nt && trimGrades.t3.nt) {
+                        mAnual = (trimGrades.t1.nt + trimGrades.t2.nt + trimGrades.t3.nt) / 3;
+                    }
+                }
+                
+                let recFinal = anualGrade.rf;
+                let mFinal = anualGrade.mf || mAnual;
+                let status = 'CURSANDO'; 
+
+                if (mAnual !== null && mAnual !== undefined) {
+                     if (mAnual >= 6.0) {
+                         status = 'AP';
+                         aprovadas++;
+                     } else {
+                         if (recFinal === null || recFinal === undefined) {
+                             status = 'REC_FINAL';
+                             recuperacao++;
+                         } else {
+                             if (mFinal >= 6.0) {
+                                 status = 'AP';
+                                 aprovadas++;
+                             } else {
+                                 status = 'REP';
+                                 recuperacao++; 
+                             }
+                         }
+                     }
+                } else {
+                    recuperacao++;
+                }
+
+                reportData.push({
+                    name: disc.nome,
+                    t1: trimGrades.t1,
+                    t2: trimGrades.t2,
+                    t3: trimGrades.t3,
+                    mAnual,
+                    recFinal: anualGrade.rf,
+                    mFinal,
+                    status
+                });
+            });
+
+            document.getElementById('total-aprovacoes').innerText = aprovadas;
+            document.getElementById('total-recuperacoes').innerText = recuperacao;
+
+            renderBasicTable(reportData);
+        }
+
+        // --- RENDERIZAÇÃO ---
+        function renderTrimesterCard(trimNum, data) {
+            const p1 = fmt(data.p1);
+            const p2 = fmt(data.p2);
+            const mp1 = fmt(data.mp1); 
+            const rt = data.rt ? fmt(data.rt) : '-';
+            const nt = fmt(data.nt);
+            
+            const isGood = (data.nt >= 6.0);
+            const statusColor = isGood ? 'text-[#00638f] bg-blue-50 border-blue-100' : 'text-red-600 bg-red-50 border-red-100';
+            const statusText = isGood ? 'Na Média' : 'Abaixo da Média';
+
+            return `
+                <div class="bg-white rounded-lg border border-gray-200 p-3 flex flex-col gap-2 shadow-sm h-full">
+                    <div class="flex justify-between items-center border-b border-gray-100 pb-2 mb-1">
+                        <span class="text-xs font-bold text-[#003c5b]">${trimNum}º Trimestre</span>
+                        <span class="text-[10px] px-2 py-0.5 rounded-full font-bold border ${statusColor}">${statusText}</span>
+                    </div>
+                    
+                    <div class="grid grid-cols-2 gap-y-2 gap-x-4 text-xs">
+                        <div class="flex justify-between items-center">
+                            <span class="text-gray-400">Prova 1</span>
+                            <span class="font-medium text-gray-700">${p1}</span>
+                        </div>
+                        <div class="flex justify-between items-center">
+                            <span class="text-gray-400">Prova 2</span>
+                            <span class="font-medium text-gray-700">${p2}</span>
+                        </div>
+                        
+                        <div class="col-span-2 border-t border-gray-50 my-1"></div>
+                        
+                        <div class="flex justify-between items-center">
+                            <span class="text-gray-500 font-semibold">Média Parcial</span>
+                            <span class="font-bold text-gray-600">${mp1}</span>
+                        </div>
+                        
+                        <div class="flex justify-between items-center ${data.rt ? 'text-orange-600' : 'text-gray-300'}">
+                            <span class="font-semibold">Recuperação</span>
+                            <span class="font-bold">${rt}</span>
+                        </div>
+                    </div>
+
+                    <div class="mt-auto pt-2 border-t border-gray-100 flex justify-between items-center bg-gray-50 -mx-3 -mb-3 p-3 rounded-b-lg">
+                        <span class="text-xs font-bold text-[#003c5b] uppercase">Nota Final</span>
+                        <span class="text-lg font-black ${isGood ? 'text-[#003c5b]' : 'text-red-600'}">${nt}</span>
+                    </div>
+                </div>
+            `;
+        }
+
+        function renderBasicTable(data) {
+            const tbody = document.getElementById('body-medio');
+            tbody.innerHTML = data.map((d, index) => {
+                
+                let badgeClass = '';
+                let badgeText = '';
+                
+                if (d.status === 'AP') {
+                    badgeClass = 'bg-[#f0f9e8] text-[#80a51b] border border-[#c8d400]';
+                    badgeText = 'Aprovado';
+                } else if (d.status === 'REP') {
+                    badgeClass = 'bg-red-50 text-red-700 border border-red-100';
+                    badgeText = 'Reprovado';
+                } else if (d.status === 'REC_FINAL') {
+                    badgeClass = 'bg-orange-50 text-orange-700 border border-orange-100';
+                    badgeText = 'Recuperação Final';
+                } else {
+                    badgeClass = 'bg-gray-100 text-gray-500';
+                    badgeText = 'Cursando';
+                }
+
+                return `
+                <tr onclick="toggleDetails('basic', ${index})" class="main-row hover:bg-gray-50 border-b border-gray-100 transition-colors group">
+                    <td class="px-4 md:px-6 py-4 font-medium text-[#003c5b] bg-white flex items-center gap-2">
+                        <i data-lucide="chevron-down" id="chevron-basic-${index}" class="h-4 w-4 text-gray-400 transform transition-transform duration-200"></i>
+                        <span class="truncate max-w-[180px] md:max-w-none">${d.name}</span>
+                    </td>
+                    <td class="hidden md:table-cell px-2 py-4 text-center text-gray-600">${fmt(d.t1.nt)}</td>
+                    <td class="hidden md:table-cell px-2 py-4 text-center text-gray-600">${fmt(d.t2.nt)}</td>
+                    <td class="hidden md:table-cell px-2 py-4 text-center text-gray-600">${fmt(d.t3.nt)}</td>
+                    <td class="hidden md:table-cell px-2 py-4 text-center bg-gray-50 border-l border-gray-200 font-semibold text-gray-700">${fmt(d.mAnual)}</td>
+                    <td class="hidden md:table-cell px-2 py-4 text-center bg-gray-50 text-orange-600">${fmt(d.recFinal)}</td>
+                    <td class="hidden md:table-cell px-2 py-4 text-center bg-[#eef6f9] border-l border-gray-200 font-bold text-[#003c5b] text-lg">${fmt(d.mFinal)}</td>
+                    <td class="px-4 md:px-6 py-4 text-center bg-[#eef6f9]">
+                        <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold ${badgeClass}">
+                            ${badgeText}
+                        </span>
+                    </td>
+                </tr>
+                <tr id="detail-basic-${index}" class="hidden-row bg-gray-50/80 shadow-inner">
+                    <td colspan="8" class="p-4">
+                        <div class="md:hidden flex justify-between items-center bg-white p-3 rounded-lg border border-gray-200 mb-3 shadow-sm">
+                             <div><span class="text-[10px] text-gray-400 uppercase block">Média Anual</span><span class="text-lg font-bold text-gray-700">${fmt(d.mAnual)}</span></div>
+                             <div class="text-right"><span class="text-[10px] text-[#00638f] uppercase block font-bold">Média Final</span><span class="text-2xl font-black text-[#003c5b]">${fmt(d.mFinal)}</span></div>
+                        </div>
+                        <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+                            ${renderTrimesterCard(1, d.t1)}
+                            ${renderTrimesterCard(2, d.t2)}
+                            ${renderTrimesterCard(3, d.t3)}
+                        </div>
+                    </td>
+                </tr>
+            `}).join('');
+            lucide.createIcons();
+        }
+
+        // --- HELPER FUNCTIONS ---
+        function formatDriveUrl(url) {
+            if (!url) return null;
+            if (url.includes('drive.google.com') && url.includes('/file/d/')) {
+                const idMatch = url.match(/\/d\/(.*?)\//);
+                if (idMatch && idMatch[1]) return `https://lh3.googleusercontent.com/d/${idMatch[1]}`;
+            }
+            return url;
+        }
+
+        function fmt(val) {
+            return (val !== null && val !== undefined) ? Number(val).toFixed(1) : '-';
+        }
+
+        function toggleDetails(type, index) {
+            const row = document.getElementById(`detail-${type}-${index}`);
+            const chevron = document.getElementById(`chevron-${type}-${index}`);
+            if (row.classList.contains('hidden-row')) {
+                row.classList.remove('hidden-row');
+                row.classList.add('expanded-row');
+                chevron.style.transform = 'rotate(180deg)';
+            } else {
+                row.classList.add('hidden-row');
+                row.classList.remove('expanded-row');
+                chevron.style.transform = 'rotate(0deg)';
+            }
+        }
+
+        function checkEnter(e) {
+            if (e.key === 'Enter') verifyStudent();
+        }
+
+        function switchTab(tab) {
+            const btnMedio = document.getElementById('tab-medio');
+            const btnTecnico = document.getElementById('tab-tecnico');
+            const viewMedio = document.getElementById('view-medio');
+            const viewTecnico = document.getElementById('view-tecnico');
+
+            if (tab === 'medio') {
+                btnMedio.className = "tab-active flex-1 py-3 md:py-4 px-4 text-center transition-colors min-w-[140px] flex items-center justify-center gap-2 text-xs md:text-sm whitespace-nowrap cursor-pointer";
+                btnTecnico.className = "tab-inactive flex-1 py-3 md:py-4 px-4 text-center transition-colors min-w-[140px] flex items-center justify-center gap-2 text-xs md:text-sm whitespace-nowrap cursor-pointer";
+                viewMedio.classList.remove('hidden');
+                viewTecnico.classList.add('hidden');
+            } else {
+                btnMedio.className = "tab-inactive flex-1 py-3 md:py-4 px-4 text-center transition-colors min-w-[140px] flex items-center justify-center gap-2 text-xs md:text-sm whitespace-nowrap cursor-pointer";
+                btnTecnico.className = "tab-active flex-1 py-3 md:py-4 px-4 text-center transition-colors min-w-[140px] flex items-center justify-center gap-2 text-xs md:text-sm whitespace-nowrap cursor-pointer";
+                viewMedio.classList.add('hidden');
+                viewTecnico.classList.remove('hidden');
+            }
+            lucide.createIcons();
+        };
+    </script>
+</body>
+</html>

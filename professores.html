@@ -1,0 +1,655 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Diário do Professor - FMM</title>
+    
+    <!-- SEGURANÇA: Verifica Login (Com Fallback para URL) -->
+    <script>
+        const params = new URLSearchParams(window.location.search);
+        const hasUrlAuth = params.get('auth') === 'success';
+        const hasSessionAuth = sessionStorage.getItem('fmm_auth_token');
+
+        // Se não tiver nem sessão nem parâmetro na URL, bloqueia
+        if (!hasSessionAuth && !hasUrlAuth) {
+            window.location.href = 'index.html';
+        }
+    </script>
+
+    <link rel="icon" href="https://www.fundacaomatiasmachline.org.br/wp-content/uploads/2020/04/icon2.png" type="image/png">
+    
+    <!-- Bibliotecas -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&display=swap" rel="stylesheet">
+
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        fmm: {
+                            dark: '#003c5b',
+                            blue: '#00638f',
+                            green: '#80a51b',
+                            lime: '#c8d400'
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        body { font-family: 'Inter', sans-serif; }
+        
+        /* Scrollbars */
+        .custom-scrollbar::-webkit-scrollbar { width: 8px; height: 8px; }
+        .custom-scrollbar::-webkit-scrollbar-track { background: #f1f5f9; }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
+        .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+        
+        /* Sticky Columns */
+        .sticky-col-1 { position: sticky; left: 0; z-index: 20; background-color: white; }
+        .sticky-col-2 { position: sticky; left: 60px; z-index: 20; background-color: white; border-right: 2px solid #e2e8f0; }
+        th.sticky-col-1, th.sticky-col-2 { background-color: #003c5b; color: white; z-index: 30; }
+
+        /* Inputs de Nota */
+        input[type=number]::-webkit-inner-spin-button, 
+        input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+        
+        .grade-input {
+            transition: all 0.2s;
+            text-align: center;
+            font-family: monospace;
+            font-weight: 600;
+        }
+        .grade-input:focus {
+            background-color: #f0f9ff;
+            border-color: #00638f;
+            transform: scale(1.05);
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+        }
+        
+        /* Status de Salvamento */
+        .saving-indicator {
+            position: fixed; bottom: 20px; right: 20px;
+            background: #003c5b; color: white;
+            padding: 10px 20px; border-radius: 8px;
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1);
+            display: flex; align-items: center; gap: 10px;
+            z-index: 100; transition: opacity 0.3s;
+            opacity: 0; pointer-events: none;
+        }
+        .saving-indicator.visible { opacity: 1; }
+
+        /* Modal Backdrop */
+        .modal-backdrop {
+            background-color: rgba(0, 60, 91, 0.8);
+            backdrop-filter: blur(4px);
+        }
+        
+        /* Ajuste fino para a foto na tabela */
+        .student-photo-trigger {
+            transition: transform 0.2s;
+        }
+        .student-photo-trigger:hover {
+            transform: scale(1.5);
+            border-color: #80a51b;
+            z-index: 50;
+            position: relative;
+        }
+    </style>
+</head>
+<body class="bg-slate-50 h-screen flex flex-col overflow-hidden text-slate-800">
+
+    <!-- Indicador de Salvamento -->
+    <div id="savingIndicator" class="saving-indicator">
+        <div class="animate-spin rounded-full h-4 w-4 border-2 border-white border-t-transparent"></div>
+        <span id="savingText">Salvando alterações...</span>
+    </div>
+
+    <!-- HEADER -->
+    <header class="bg-white border-b border-slate-200 shadow-sm px-6 py-4 flex justify-between items-center z-40 relative">
+        <div class="flex items-center gap-4">
+            <img src="https://www.fundacaomatiasmachline.org.br/wp-content/uploads/2020/04/icon2.png" alt="FMM" class="h-10 w-10">
+            <div>
+                <h1 class="text-xl font-bold text-fmm-dark leading-none">Portal do Professor</h1>
+                <p class="text-xs text-slate-500 mt-1">Lançamento de Notas e Frequência</p>
+            </div>
+        </div>
+
+        <div class="flex items-center gap-4">
+            <!-- Seletor de Turma -->
+            <div class="flex flex-col">
+                <label class="text-[10px] font-bold text-slate-400 uppercase tracking-wide">Turma</label>
+                <select id="classSelector" class="bg-slate-50 border border-slate-300 text-slate-700 text-sm rounded px-3 py-1.5 focus:ring-2 focus:ring-fmm-blue outline-none font-semibold w-32 transition" onchange="loadGradebook()">
+                    <option value="" disabled selected>Carregando...</option>
+                </select>
+            </div>
+
+            <!-- Seletor de Disciplina -->
+            <div class="flex flex-col">
+                <label class="text-[10px] font-bold text-slate-400 uppercase tracking-wide">Disciplina</label>
+                <select id="subjectSelector" class="bg-slate-50 border border-slate-300 text-slate-700 text-sm rounded px-3 py-1.5 focus:ring-2 focus:ring-fmm-blue outline-none font-semibold w-48 transition" onchange="loadGradebook()">
+                    <option value="" disabled selected>Carregando...</option>
+                </select>
+            </div>
+
+            <!-- BUSCADOR (GLOBAL) -->
+            <div class="flex flex-col relative">
+                <label class="text-[10px] font-bold text-slate-400 uppercase tracking-wide">Buscar Aluno (Global)</label>
+                <div class="relative">
+                    <i data-lucide="search" class="absolute left-2.5 top-2 w-4 h-4 text-slate-400"></i>
+                    <input type="text" id="searchInput" 
+                           placeholder="Nome ou RA..." 
+                           class="pl-9 pr-4 py-1.5 bg-slate-50 border border-slate-300 text-slate-700 text-sm rounded focus:ring-2 focus:ring-fmm-blue outline-none w-48 transition"
+                           onkeyup="handleSearch(this.value)">
+                </div>
+            </div>
+
+            <!-- Botão Sair -->
+            <button onclick="logout()" class="flex items-center justify-center w-8 h-8 bg-red-100 text-red-600 rounded-full hover:bg-red-200 transition" title="Sair">
+                <i data-lucide="log-out" class="w-4 h-4"></i>
+            </button>
+        </div>
+
+        <!-- Seletor de Trimestre (Tabs) -->
+        <div class="bg-slate-100 p-1 rounded-lg flex">
+            <button onclick="setTab('1_TRIMESTRE')" id="tab-1" class="px-4 py-1.5 rounded text-sm font-bold bg-fmm-blue text-white shadow-sm transition-all">1º Trim</button>
+            <button onclick="setTab('2_TRIMESTRE')" id="tab-2" class="px-4 py-1.5 rounded text-sm font-bold text-slate-500 hover:text-fmm-blue transition-all">2º Trim</button>
+            <button onclick="setTab('3_TRIMESTRE')" id="tab-3" class="px-4 py-1.5 rounded text-sm font-bold text-slate-500 hover:text-fmm-blue transition-all">3º Trim</button>
+            <button onclick="setTab('anual')" id="tab-anual" class="px-4 py-1.5 rounded text-sm font-bold text-slate-500 hover:text-fmm-blue transition-all">Anual</button>
+        </div>
+    </header>
+
+    <!-- ÁREA PRINCIPAL -->
+    <main class="flex-1 overflow-auto bg-slate-100 p-6 custom-scrollbar relative">
+        
+        <div class="bg-white rounded-xl shadow-md border border-slate-300 overflow-hidden">
+            <table class="w-full text-sm text-left border-collapse">
+                <thead class="bg-fmm-dark text-white uppercase text-xs font-bold shadow-md">
+                    <tr>
+                        <th class="sticky-col-1 px-4 py-4 w-16 text-center border-r border-fmm-blue/50">RA</th>
+                        <th class="sticky-col-2 px-4 py-4 w-64 text-left border-r border-fmm-blue/50 shadow-md">Aluno</th>
+                        
+                        <!-- Colunas Dinâmicas (Mudem conforme a aba) -->
+                        <th id="header-p1" class="px-2 py-3 text-center w-24 bg-blue-900/20 border-r border-white/10">Prova 1 (P1)</th>
+                        <th id="header-p2" class="px-2 py-3 text-center w-24 bg-blue-900/20 border-r border-white/10">Prova 2 (P2)</th>
+                        <th id="header-md" class="px-2 py-3 text-center w-20 bg-slate-800/50 border-r border-white/10 text-yellow-300">Média</th>
+                        <th id="header-rec" class="px-2 py-3 text-center w-24 bg-orange-900/20 border-r border-white/10 text-orange-200">Recup.</th>
+                        <th id="header-final" class="px-2 py-3 text-center w-24 bg-fmm-green/30 text-white font-black text-base">Nota Final</th>
+                    </tr>
+                </thead>
+                <tbody id="gradebookBody" class="divide-y divide-slate-200 bg-white">
+                    <!-- Gerado via JS -->
+                    <tr>
+                        <td colspan="7" class="p-10 text-center text-slate-400">Selecione uma turma e disciplina para começar.</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+
+    </main>
+
+    <!-- MODAL FOTO EXPANDIDA -->
+    <div id="photoZoomModal" class="hidden fixed inset-0 z-[60] flex items-center justify-center modal-backdrop p-4" onclick="closePhotoZoom()">
+        <div class="relative max-w-3xl max-h-full p-2" onclick="event.stopPropagation()">
+            <img id="zoomedPhoto" src="" class="rounded-lg shadow-2xl max-h-[85vh] object-contain border-[4px] border-white bg-white">
+            <button onclick="closePhotoZoom()" class="absolute -top-2 -right-2 bg-fmm-green text-white rounded-full p-2 hover:bg-fmm-dark shadow-lg border-2 border-white transition transform hover:scale-110">
+                <i data-lucide="x" class="w-6 h-6"></i>
+            </button>
+        </div>
+    </div>
+
+    <script>
+        // --- CONFIGURAÇÃO ---
+        const SB_URL = 'https://sikfohqafixxxfxtcrrq.supabase.co';
+        const SB_ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InNpa2ZvaHFhZml4eHhmeHRjcnJxIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTYzMTU0MTUsImV4cCI6MjA3MTg5MTQxNX0.bxhMsYdopLEVGVOyS_BJ5PPfRvfzTeQCJaF5YNHJ0Ho';
+        const supabase = window.supabase.createClient(SB_URL, SB_ANON);
+
+        // --- ESTADO ---
+        let currentTab = '1_TRIMESTRE'; // 1_TRIMESTRE, 2_TRIMESTRE, 3_TRIMESTRE, anual
+        let studentsData = []; // Cache local
+        let saveTimeout = null; // Debounce para salvar
+        let searchTimeout = null; // Debounce para busca
+
+        // --- INIT ---
+        document.addEventListener('DOMContentLoaded', () => {
+            lucide.createIcons();
+            loadMetadata();
+        });
+
+        function logout() {
+            sessionStorage.clear();
+            window.location.href = 'index.html';
+        }
+
+        // 1. Carregar Metadados
+        async function loadMetadata() {
+            // Turmas
+            const { data: turmas } = await supabase.from('turmas').select('id, nome').order('nome');
+            const classSel = document.getElementById('classSelector');
+            classSel.innerHTML = '<option value="" disabled selected>Selecione...</option>';
+            turmas.forEach(t => {
+                const opt = document.createElement('option');
+                opt.value = t.id;
+                opt.innerText = t.nome;
+                classSel.appendChild(opt);
+            });
+
+            // Disciplinas (Básica)
+            const { data: disc } = await supabase.from('disciplinas').select('id, nome').eq('area', 'BASICA').order('nome');
+            const subSel = document.getElementById('subjectSelector');
+            subSel.innerHTML = '<option value="" disabled selected>Selecione...</option>';
+            disc.forEach(d => {
+                const opt = document.createElement('option');
+                opt.value = d.id;
+                opt.innerText = d.nome;
+                // Auto-selecionar Álgebra se encontrar (conforme pedido)
+                if (d.nome.toUpperCase().includes('ÁLGEBRA')) opt.selected = true;
+                subSel.appendChild(opt);
+            });
+        }
+
+        // --- LÓGICA DE BUSCA (Debounce + Global) ---
+        function handleSearch(value) {
+            clearTimeout(searchTimeout);
+            if (!value) {
+                // Se limpar a busca, recarrega a turma selecionada
+                loadGradebook(); 
+                return;
+            }
+            // Espera 500ms para buscar
+            searchTimeout = setTimeout(() => {
+                performGlobalSearch(value);
+            }, 500);
+        }
+
+        async function performGlobalSearch(term) {
+            const subjectId = document.getElementById('subjectSelector').value;
+            if (!subjectId) {
+                alert('Selecione uma disciplina para ver as notas.');
+                return;
+            }
+
+            const tbody = document.getElementById('gradebookBody');
+            tbody.innerHTML = '<tr><td colspan="7" class="p-10 text-center"><div class="inline-block animate-spin rounded-full h-8 w-8 border-t-2 border-b-2 border-fmm-blue"></div><p class="mt-2 text-slate-500">Buscando em todas as turmas...</p></td></tr>';
+
+            let query = supabase
+                .from('matriculas')
+                .select(`
+                    id, 
+                    turmas(nome),
+                    alunos!inner(ra, nome, foto_url, status_matricula)
+                `)
+                .eq('alunos.status_matricula', 'CURSANDO')
+                .limit(50); // Limite de resultados para não pesar
+
+            // Verifica se é RA (número) ou Nome (texto)
+            if (!isNaN(term)) {
+                query = query.eq('alunos.ra', term);
+            } else {
+                query = query.ilike('alunos.nome', `%${term}%`);
+            }
+
+            const { data: matriculas, error } = await query;
+
+            if (error) {
+                console.error(error);
+                tbody.innerHTML = '<tr><td colspan="7" class="p-10 text-center text-red-500">Erro na busca.</td></tr>';
+                return;
+            }
+
+            if (!matriculas || matriculas.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="7" class="p-10 text-center text-slate-400">Nenhum aluno encontrado para "${term}".</td></tr>`;
+                return;
+            }
+
+            // Reutiliza a lógica de carregar notas e renderizar para os alunos encontrados
+            fetchAndRenderGrades(matriculas, subjectId);
+        }
+
+        // 2. Carregar Diário da Turma (Class View)
+        async function loadGradebook() {
+            // Limpa o campo de busca se estiver carregando pela turma
+            const searchInput = document.getElementById('searchInput');
+            if (searchInput.value === '') {
+                // Só carrega por turma se não estiver buscando
+                const classId = document.getElementById('classSelector').value;
+                const subjectId = document.getElementById('subjectSelector').value;
+
+                if (!classId || !subjectId) return;
+
+                const tbody = document.getElementById('gradebookBody');
+                tbody.innerHTML = '<tr><td colspan="7" class="p-10 text-center"><div class="inline-block animate-spin rounded-full h-8 w-8 border-t-2 border-b-2 border-fmm-blue"></div><p class="mt-2 text-slate-500">Carregando diário...</p></td></tr>';
+
+                // Buscar Alunos da Turma
+                const { data: matriculas, error: errMat } = await supabase
+                    .from('matriculas')
+                    .select('id, turmas(nome), alunos!inner(ra, nome, foto_url, status_matricula)')
+                    .eq('turma_id', classId)
+                    .eq('alunos.status_matricula', 'CURSANDO')
+                    .order('aluno_ra');
+
+                if (errMat) {
+                    alert('Erro ao carregar alunos');
+                    return;
+                }
+
+                // Ordenar por Nome
+                matriculas.sort((a, b) => a.alunos.nome.localeCompare(b.alunos.nome));
+                
+                fetchAndRenderGrades(matriculas, subjectId);
+            }
+        }
+
+        // --- CORE: BUSCAR NOTAS E RENDERIZAR (Compartilhado entre Turma e Busca) ---
+        async function fetchAndRenderGrades(matriculas, subjectId) {
+            const matriculaIds = matriculas.map(m => m.id);
+
+            // B. Buscar Notas da Disciplina
+            const { data: notasTrim } = await supabase
+                .from('notas_basica')
+                .select('*')
+                .in('matricula_id', matriculaIds)
+                .eq('disciplina_id', subjectId);
+
+            // C. Buscar Notas Anuais
+            const { data: notasAnual } = await supabase
+                .from('anual_basica')
+                .select('*')
+                .in('matricula_id', matriculaIds)
+                .eq('disciplina_id', subjectId);
+
+            // D. Mapear Dados
+            const mapTrim = {}; 
+            notasTrim?.forEach(n => {
+                if (!mapTrim[n.matricula_id]) mapTrim[n.matricula_id] = {};
+                mapTrim[n.matricula_id][n.periodo] = n;
+            });
+
+            const mapAnual = {};
+            notasAnual?.forEach(n => {
+                mapAnual[n.matricula_id] = n;
+            });
+
+            // E. Montar Objeto Local
+            studentsData = matriculas.map(m => {
+                return {
+                    id: m.id, // Matricula ID
+                    ra: m.alunos.ra,
+                    nome: m.alunos.nome,
+                    turma: m.turmas ? m.turmas.nome : '', // Nome da turma (para a busca global)
+                    foto: formatDriveUrl(m.alunos.foto_url),
+                    grades: mapTrim[m.id] || {},
+                    anual: mapAnual[m.id] || {}
+                };
+            });
+
+            renderGradebook();
+        }
+
+        // 3. Renderizar Tabela
+        function renderGradebook() {
+            const tbody = document.getElementById('gradebookBody');
+            tbody.innerHTML = '';
+
+            updateHeaders();
+
+            studentsData.forEach((student, idx) => {
+                const rowBg = idx % 2 === 0 ? 'bg-white' : 'bg-slate-50';
+                const avatar = student.foto || `https://ui-avatars.com/api/?name=${encodeURIComponent(student.nome)}&background=random`;
+
+                const tr = document.createElement('tr');
+                tr.className = `${rowBg} hover:bg-yellow-50 transition-colors border-b border-slate-100 group`;
+
+                // Exibe nome + turma se for busca global (turma definida)
+                const displayName = student.turma ? 
+                    `<div>${student.nome} <span class="text-xs text-fmm-blue font-bold ml-1">(${student.turma})</span></div>` : 
+                    student.nome;
+
+                // Colunas Fixas
+                let html = `
+                    <td class="sticky-col-1 px-4 py-3 text-center font-mono text-xs font-bold text-slate-500 border-r border-slate-200 ${rowBg}">${student.ra}</td>
+                    <td class="sticky-col-2 px-3 py-3 font-bold text-fmm-dark text-sm border-r border-slate-300 shadow-[4px_0_10px_-4px_rgba(0,0,0,0.1)] ${rowBg}">
+                        <div class="flex items-center gap-3">
+                            <img src="${avatar}" 
+                                 class="w-8 h-8 rounded-full border border-slate-300 object-cover cursor-pointer student-photo-trigger bg-white" 
+                                 onclick="openPhotoZoom('${avatar}')"
+                                 title="Clique para ampliar">
+                            <span class="truncate">${displayName}</span>
+                        </div>
+                    </td>
+                `;
+
+                // Colunas Editáveis
+                if (currentTab === 'anual') {
+                    const an = student.anual || {};
+                    let mf = an.mf;
+                    if (mf === undefined || mf === null) {
+                        const t1 = student.grades['1_TRIMESTRE']?.nt || 0;
+                        const t2 = student.grades['2_TRIMESTRE']?.nt || 0;
+                        const t3 = student.grades['3_TRIMESTRE']?.nt || 0;
+                        if (t1 || t2 || t3) mf = (t1+t2+t3)/3;
+                    }
+
+                    html += `
+                        <td class="px-2 text-center text-slate-400 text-xs">${fmt(student.grades['1_TRIMESTRE']?.nt)}</td>
+                        <td class="px-2 text-center text-slate-400 text-xs">${fmt(student.grades['2_TRIMESTRE']?.nt)}</td>
+                        <td class="px-2 text-center text-slate-400 text-xs">${fmt(student.grades['3_TRIMESTRE']?.nt)}</td>
+                        
+                        <td class="px-2 py-2 text-center">
+                            <input type="number" min="0" max="10" step="0.1" 
+                                class="grade-input w-20 p-2 border border-orange-200 bg-orange-50 rounded focus:ring-2 focus:ring-orange-500 outline-none placeholder-orange-200 ${getInputColor(an.rf)}"
+                                placeholder="-" value="${an.rf ?? ''}" 
+                                oninput="updateInputColor(this)"
+                                onchange="saveGrade('${student.id}', 'anual', 'rf', this.value)">
+                        </td>
+                        <td class="px-2 text-center font-black text-lg ${getColor(mf)}">${fmt(mf)}</td>
+                    `;
+                } else {
+                    const data = student.grades[currentTab] || {};
+                    const p1 = parseFloat(data.p1) || 0;
+                    const p2 = parseFloat(data.p2) || 0;
+                    const media = (data.p1 !== undefined && data.p2 !== undefined) ? (p1 + p2) / 2 : (data.mp1 || 0);
+                    
+                    html += `
+                        <td class="px-2 py-2 text-center border-r border-slate-100">
+                            <input type="number" min="0" max="10" step="0.1" 
+                                class="grade-input w-full p-2 border border-slate-300 rounded focus:ring-2 focus:ring-fmm-blue outline-none ${getInputColor(data.p1)}"
+                                value="${data.p1 ?? ''}" 
+                                oninput="updateLocalCalc(this, '${student.id}', 'p1')"
+                                onchange="saveGrade('${student.id}', '${currentTab}', 'p1', this.value)">
+                        </td>
+                        <td class="px-2 py-2 text-center border-r border-slate-100">
+                            <input type="number" min="0" max="10" step="0.1" 
+                                class="grade-input w-full p-2 border border-slate-300 rounded focus:ring-2 focus:ring-fmm-blue outline-none ${getInputColor(data.p2)}"
+                                value="${data.p2 ?? ''}" 
+                                oninput="updateLocalCalc(this, '${student.id}', 'p2')"
+                                onchange="saveGrade('${student.id}', '${currentTab}', 'p2', this.value)">
+                        </td>
+                        <td class="px-2 text-center font-bold text-slate-500 bg-slate-50 border-r border-slate-100" id="md-${student.id}">
+                            ${fmt(media)}
+                        </td>
+                        <td class="px-2 py-2 text-center border-r border-slate-100 bg-orange-50/30">
+                            <input type="number" min="0" max="10" step="0.1" 
+                                class="grade-input w-full p-2 border border-orange-200 bg-white rounded focus:ring-2 focus:ring-orange-500 outline-none placeholder-orange-200 ${getInputColor(data.rt)}"
+                                placeholder="-" value="${data.rt ?? ''}" 
+                                oninput="updateLocalCalc(this, '${student.id}', 'rt')"
+                                onchange="saveGrade('${student.id}', '${currentTab}', 'rt', this.value)">
+                        </td>
+                        <td class="px-2 text-center font-black text-base bg-fmm-blue/5 ${getColor(data.nt)}" id="nt-${student.id}">
+                            ${fmt(data.nt)}
+                        </td>
+                    `;
+                }
+
+                tr.innerHTML = html;
+                tbody.appendChild(tr);
+            });
+            
+            lucide.createIcons();
+        }
+
+        // --- UPDATE LOGIC ---
+        function updateInputColor(input) {
+            const val = parseFloat(input.value);
+            input.className = input.className.replace(/text-\S+/g, ''); // Limpa cores
+            input.classList.remove('font-bold'); // Limpa peso
+            
+            if (!isNaN(val)) {
+                input.classList.add(val < 6.0 ? 'text-red-600' : 'text-fmm-blue');
+                input.classList.add('font-bold');
+            } else {
+                input.classList.add('text-slate-700');
+            }
+        }
+
+        function updateLocalCalc(input, studentId, field) {
+            // 1. Atualiza cor do próprio input
+            updateInputColor(input);
+
+            // 2. Lógica de cálculo
+            const val = parseFloat(input.value);
+            const student = studentsData.find(s => s.id === studentId);
+            
+            if(!student.grades[currentTab]) student.grades[currentTab] = {};
+            student.grades[currentTab][field] = isNaN(val) ? null : val;
+
+            const data = student.grades[currentTab];
+            const p1 = parseFloat(data.p1) || 0;
+            const p2 = parseFloat(data.p2) || 0;
+            const rec = parseFloat(data.rt);
+
+            let media = (p1 + p2) / 2;
+            let final = media;
+            if (!isNaN(rec)) {
+                const recMedia = (media + rec) / 2;
+                if (recMedia > media) final = recMedia;
+            }
+
+            const mdEl = document.getElementById(`md-${studentId}`);
+            const ntEl = document.getElementById(`nt-${studentId}`);
+            
+            if(mdEl) mdEl.innerText = media.toFixed(1);
+            if(ntEl) {
+                ntEl.innerText = final.toFixed(1);
+                ntEl.className = `px-2 text-center font-black text-base bg-fmm-blue/5 ${getColor(final)}`;
+            }
+        }
+
+        async function saveGrade(matriculaId, periodo, campo, valor) {
+            const numVal = valor === '' ? null : parseFloat(valor);
+            const subjectId = document.getElementById('subjectSelector').value;
+
+            showSaving(true);
+
+            let error = null;
+
+            if (periodo === 'anual') {
+                const { error: err } = await supabase.from('anual_basica').upsert({
+                    matricula_id: matriculaId,
+                    disciplina_id: subjectId,
+                    [campo]: numVal
+                }, { onConflict: 'matricula_id, disciplina_id' });
+                error = err;
+            } else {
+                const { error: err } = await supabase.from('notas_basica').upsert({
+                    matricula_id: matriculaId,
+                    disciplina_id: subjectId,
+                    periodo: periodo,
+                    [campo]: numVal
+                }, { onConflict: 'matricula_id, disciplina_id, periodo' });
+                error = err;
+            }
+
+            if (error) {
+                console.error(error);
+                alert('Erro ao salvar!');
+            }
+
+            clearTimeout(saveTimeout);
+            saveTimeout = setTimeout(async () => {
+                showSaving(false);
+            }, 1000);
+        }
+
+        // --- ZOOM FOTO ---
+        function openPhotoZoom(src) {
+            document.getElementById('zoomedPhoto').src = src;
+            document.getElementById('photoZoomModal').classList.remove('hidden');
+        }
+        function closePhotoZoom() {
+            document.getElementById('photoZoomModal').classList.add('hidden');
+        }
+
+        // --- HELPERS ---
+        function setTab(tab) {
+            currentTab = tab;
+            ['1_TRIMESTRE', '2_TRIMESTRE', '3_TRIMESTRE', 'anual'].forEach(t => {
+                const btn = document.getElementById(t === '1_TRIMESTRE' ? 'tab-1' : t === '2_TRIMESTRE' ? 'tab-2' : t === '3_TRIMESTRE' ? 'tab-3' : 'tab-anual');
+                if (t === tab) {
+                    btn.classList.add('bg-fmm-blue', 'text-white', 'shadow-sm');
+                    btn.classList.remove('text-slate-500', 'hover:text-fmm-blue');
+                } else {
+                    btn.classList.remove('bg-fmm-blue', 'text-white', 'shadow-sm');
+                    btn.classList.add('text-slate-500', 'hover:text-fmm-blue');
+                }
+            });
+            renderGradebook();
+        }
+
+        function updateHeaders() {
+            if (currentTab === 'anual') {
+                document.getElementById('header-p1').innerText = "1º Trim";
+                document.getElementById('header-p2').innerText = "2º Trim";
+                document.getElementById('header-md').innerText = "3º Trim";
+                document.getElementById('header-rec').innerText = "Rec. Final";
+                document.getElementById('header-final').innerText = "Média Final";
+            } else {
+                document.getElementById('header-p1').innerText = "Prova 1 (P1)";
+                document.getElementById('header-p2').innerText = "Prova 2 (P2)";
+                document.getElementById('header-md').innerText = "Média";
+                document.getElementById('header-rec').innerText = "Rec. Trim";
+                document.getElementById('header-final').innerText = "Nota Final";
+            }
+        }
+
+        function showSaving(show) {
+            const el = document.getElementById('savingIndicator');
+            if(show) el.classList.add('visible');
+            else el.classList.remove('visible');
+        }
+
+        function formatDriveUrl(url) {
+            if (!url) return null;
+            if (url.includes('drive.google.com') && url.includes('/file/d/')) {
+                const idMatch = url.match(/\/d\/(.*?)\//);
+                if (idMatch && idMatch[1]) return `https://lh3.googleusercontent.com/d/${idMatch[1]}`;
+            }
+            return url;
+        }
+
+        function fmt(val) {
+            return (val !== null && val !== undefined) ? Number(val).toFixed(1) : '-';
+        }
+
+        function getColor(val) {
+            if (val === null || val === undefined) return 'text-slate-300';
+            if (val >= 6.0) return 'text-fmm-blue font-bold';
+            return 'text-red-600 font-bold';
+        }
+
+        function getInputColor(val) {
+            if (val === null || val === '' || val === undefined) return 'text-slate-700';
+            const v = parseFloat(val);
+            if (isNaN(v)) return 'text-slate-700';
+            return v < 6.0 ? 'text-red-600 font-bold' : 'text-fmm-blue font-bold';
+        }
+
+    </script>
+</body>
+</html>

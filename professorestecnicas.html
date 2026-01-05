@@ -1,0 +1,580 @@
+<!DOCTYPE html>
+<html lang="pt-BR" class="antialiased">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Diário de Classe (Técnica) | FMM [DEBUG]</title>
+    
+    <!-- Configurações PWA -->
+    <meta name="theme-color" content="#ffffff">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+
+    <!-- SEGURANÇA -->
+    <script>
+        // Verificação preliminar
+        const hasSessionAuth = sessionStorage.getItem('fmm_auth_token');
+        if (!hasSessionAuth && !new URLSearchParams(window.location.search).get('auth')) {
+            console.warn("Sem token de sessão. Redirecionamento pausado para DEBUG.");
+            // window.location.href = 'index.html'; // Descomentar em produção
+        }
+    </script>
+
+    <link rel="icon" href="https://www.fundacaomatiasmachline.org.br/wp-content/uploads/2020/04/icon2.png" type="image/png">
+    
+    <!-- Bibliotecas -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: { sans: ['Inter', 'sans-serif'] },
+                    colors: {
+                        brand: { 50: '#f0f9ff', 100: '#e0f2fe', 500: '#00638f', 600: '#004e70', 900: '#003c5b' },
+                        accent: { 500: '#80a51b', 600: '#658215' }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        body { background-color: #f3f4f6; }
+        
+        .inp-grade {
+            width: 100%; height: 38px; text-align: center;
+            border: 1px solid transparent; border-radius: 6px;
+            font-weight: 500; color: #1f2937; background: transparent;
+            transition: all 0.15s ease;
+        }
+        .inp-grade:hover { background-color: #f9fafb; border-color: #e5e7eb; }
+        .inp-grade:focus { outline: none; background: white; border-color: #00638f; box-shadow: 0 0 0 3px rgba(0, 99, 143, 0.1); transform: scale(1.02); z-index: 10; }
+        
+        .custom-scrollbar::-webkit-scrollbar { width: 6px; height: 6px; }
+        .custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 3px; }
+        
+        .table-row-item:nth-child(even) { background-color: #fbfbfc; }
+        .table-row-item:hover { background-color: #f0f9ff !important; }
+
+        .custom-select {
+            background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 20 20'%3e%3cpath stroke='%236b7280' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.5' d='M6 8l4 4 4-4'/%3e%3c/svg%3e");
+            background-position: right 0.5rem center; background-repeat: no-repeat; background-size: 1.5em 1.5em; padding-right: 2.5rem; appearance: none;
+        }
+
+        #loadingOverlay { backdrop-filter: blur(8px); background: rgba(255, 255, 255, 0.8); }
+        
+        /* Debug Panel */
+        #debugPanel { font-family: 'Courier New', monospace; z-index: 9999; }
+    </style>
+</head>
+<body class="h-screen flex flex-col overflow-hidden text-slate-800 font-sans selection:bg-brand-100 selection:text-brand-900">
+
+    <!-- PAINEL DE DEBUG -->
+    <div id="debugPanel" class="fixed top-0 right-0 w-1/3 h-full bg-black/95 text-green-400 font-mono text-xs p-4 overflow-auto hidden border-l-2 border-green-700 shadow-2xl">
+        <div class="flex justify-between items-center mb-4 border-b border-green-800 pb-2">
+            <h3 class="font-bold text-lg text-white">🐞 DEBUG LOG</h3>
+            <div class="flex gap-2">
+                <button onclick="document.getElementById('debugContent').innerHTML=''" class="px-2 py-1 bg-red-900/50 hover:bg-red-900 rounded text-white">Limpar</button>
+                <button onclick="toggleDebug()" class="px-2 py-1 bg-gray-700 hover:bg-gray-600 rounded text-white">Fechar</button>
+            </div>
+        </div>
+        <div id="debugContent" class="space-y-3"></div>
+    </div>
+
+    <!-- Botão Debug Toggle -->
+    <button onclick="toggleDebug()" class="fixed bottom-4 left-4 bg-gray-900 text-white px-4 py-2 rounded-full shadow-lg z-[100] text-xs font-bold border border-gray-700 hover:bg-black transition-all flex items-center gap-2">
+        <i data-lucide="bug" class="w-4 h-4"></i> DEBUG
+    </button>
+
+    <!-- Saving Indicator -->
+    <div id="savingIndicator" class="fixed bottom-20 right-4 bg-brand-900 text-white px-4 py-2 rounded-lg shadow-lg opacity-0 transition-opacity duration-300 pointer-events-none flex items-center gap-2 z-50">
+        <div class="animate-spin rounded-full h-4 w-4 border-2 border-white border-t-transparent"></div>
+        <span>Salvando...</span>
+    </div>
+
+    <!-- Loader Inicial -->
+    <div id="loadingOverlay" class="fixed inset-0 z-[60] flex flex-col justify-center items-center transition-opacity duration-300">
+        <div class="relative">
+            <div class="w-16 h-16 border-4 border-brand-100 border-t-brand-500 rounded-full animate-spin"></div>
+        </div>
+        <p id="loaderText" class="mt-4 text-brand-900 font-medium tracking-wide animate-pulse text-sm">Inicializando Sistema...</p>
+        <button onclick="document.getElementById('loadingOverlay').style.display='none'" class="mt-4 text-xs text-red-500 underline">Fechar Loader</button>
+    </div>
+
+    <!-- HEADER -->
+    <header class="bg-white border-b border-slate-200 shadow-sm z-30 flex-shrink-0 h-16">
+        <div class="max-w-screen-2xl mx-auto px-4 sm:px-6 h-full flex items-center justify-between">
+            <div class="flex items-center gap-4">
+                <div class="bg-brand-50 p-2 rounded-lg">
+                    <img src="https://www.fundacaomatiasmachline.org.br/wp-content/uploads/2020/04/icon2.png" alt="FMM" class="h-6 w-6">
+                </div>
+                <div>
+                    <h1 class="text-base font-bold text-slate-800 leading-tight">Portal do Professor</h1>
+                    <p class="text-[10px] uppercase font-bold text-accent-500 tracking-wider">Área Técnica</p>
+                </div>
+            </div>
+            <button onclick="logout()" class="p-2 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition" title="Sair">
+                <i data-lucide="log-out" class="w-5 h-5"></i>
+            </button>
+        </div>
+    </header>
+
+    <!-- TOOLBAR -->
+    <div class="bg-white/80 backdrop-blur-md border-b border-slate-200 sticky top-0 z-20">
+        <div class="max-w-screen-2xl mx-auto px-4 sm:px-6 py-4">
+            <div class="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4">
+                
+                <!-- Filtros -->
+                <div class="flex flex-col sm:flex-row gap-3 w-full lg:w-auto flex-1">
+                    <div class="relative w-full sm:w-56 group">
+                        <label class="absolute -top-2 left-2 px-1 bg-white text-[10px] font-bold text-brand-500 uppercase tracking-wide">Turma</label>
+                        <select id="classSelector" onchange="loadGradebook()" class="custom-select w-full h-11 pl-4 pr-10 bg-white border border-slate-300 rounded-lg text-sm font-medium text-slate-700 shadow-sm focus:border-brand-500 focus:ring-1 focus:ring-brand-500 outline-none transition-all cursor-pointer hover:border-brand-300">
+                            <option value="" disabled selected>Carregando...</option>
+                        </select>
+                    </div>
+
+                    <div class="relative w-full sm:w-72 group">
+                        <label class="absolute -top-2 left-2 px-1 bg-white text-[10px] font-bold text-brand-500 uppercase tracking-wide">Disciplina</label>
+                        <select id="subjectSelector" onchange="loadGradebook()" class="custom-select w-full h-11 pl-4 pr-10 bg-white border border-slate-300 rounded-lg text-sm font-medium text-slate-700 shadow-sm focus:border-brand-500 focus:ring-1 focus:ring-brand-500 outline-none transition-all cursor-pointer hover:border-brand-300">
+                            <option value="" disabled selected>Carregando...</option>
+                        </select>
+                    </div>
+                </div>
+
+                <!-- Tabs Semestrais -->
+                <div class="bg-slate-100 p-1 rounded-lg flex w-full lg:w-auto shadow-inner">
+                    <button onclick="setTab('1_SEMESTRE')" id="tab-1_SEMESTRE" class="period-btn flex-1 lg:flex-none px-6 py-2 rounded-md text-xs font-bold transition-all text-slate-500 hover:text-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-500/20">1º Semestre</button>
+                    <button onclick="setTab('2_SEMESTRE')" id="tab-2_SEMESTRE" class="period-btn flex-1 lg:flex-none px-6 py-2 rounded-md text-xs font-bold transition-all text-slate-500 hover:text-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-500/20">2º Semestre</button>
+                </div>
+
+            </div>
+        </div>
+    </div>
+
+    <!-- MAIN TABLE AREA -->
+    <main class="flex-1 overflow-hidden relative bg-slate-50/50">
+        <div class="max-w-screen-2xl mx-auto h-full flex flex-col p-4 sm:p-6">
+            
+            <div class="bg-white rounded-xl shadow-soft border border-slate-200 flex-1 flex flex-col overflow-hidden relative">
+                
+                <!-- Table Header -->
+                <div class="grid grid-cols-[70px_1fr_80px_80px_80px_80px_80px_80px_80px_100px] bg-slate-50 border-b border-slate-200 text-[11px] font-bold text-slate-500 uppercase tracking-wider sticky top-0 z-10">
+                    <div class="p-4 text-center border-r border-slate-100">RA</div>
+                    <div class="p-4 text-left border-r border-slate-100">Aluno</div>
+                    <div class="p-4 text-center bg-blue-50/30 text-brand-600 border-r border-blue-50">P1</div>
+                    <div class="p-4 text-center bg-blue-50/30 text-brand-600 border-r border-blue-50">P2</div>
+                    <div class="p-4 text-center bg-slate-100/50 text-slate-600 border-r border-slate-200" title="Média 1">M.1</div>
+                    <div class="p-4 text-center bg-orange-50/30 text-orange-600 border-r border-orange-50" title="Recuperação Parcial">Rec.P</div>
+                    <div class="p-4 text-center bg-blue-50/30 text-blue-600 border-r border-blue-50" title="Conselho Semestral">Cons</div>
+                    <div class="p-4 text-center bg-slate-100/50 text-slate-600 border-r border-slate-200" title="Média 2">M.2</div>
+                    <div class="p-4 text-center bg-orange-50/30 text-orange-600 border-r border-orange-50" title="Recuperação Final">Rec.F</div>
+                    <div class="p-4 text-center bg-accent-500 text-white shadow-md">Final</div>
+                </div>
+
+                <!-- Table Body -->
+                <div id="gradebookBody" class="overflow-y-auto custom-scrollbar bg-white">
+                    <div class="flex flex-col items-center justify-center h-64 text-slate-400">
+                        <div class="bg-slate-50 p-6 rounded-full mb-4">
+                            <i data-lucide="layout-list" class="w-10 h-10 opacity-50"></i>
+                        </div>
+                        <h3 class="text-lg font-semibold text-slate-700">Aguardando seleção...</h3>
+                        <p class="text-sm mt-1">Escolha a turma e a disciplina acima.</p>
+                    </div>
+                </div>
+
+            </div>
+            
+            <div class="mt-4 flex items-center justify-between text-xs text-slate-400 px-2">
+                <div class="flex gap-4">
+                    <span class="flex items-center gap-1.5"><div class="w-2 h-2 rounded-full bg-accent-500"></div> Aprovado</span>
+                    <span class="flex items-center gap-1.5"><div class="w-2 h-2 rounded-full bg-red-500"></div> Retido</span>
+                </div>
+                <span>FMM &copy; 2025</span>
+            </div>
+        </div>
+    </main>
+
+    <!-- FOTO MODAL -->
+    <div id="photoZoomModal" class="hidden fixed inset-0 z-[60] flex items-center justify-center modal-backdrop p-4" onclick="document.getElementById('photoZoomModal').classList.add('hidden')">
+        <div class="relative max-w-3xl max-h-full p-2">
+            <img id="zoomedPhoto" src="" class="rounded-lg shadow-2xl max-h-[85vh] border-[4px] border-white bg-white">
+        </div>
+    </div>
+
+    <script>
+        // --- LOGGING ---
+        function logDebug(msg, data = null) {
+            console.log(`[DEBUG] ${msg}`, data || '');
+            const panel = document.getElementById('debugContent');
+            const time = new Date().toLocaleTimeString();
+            let dataStr = '';
+            if(data) {
+                try { dataStr = `<pre class="mt-1 text-[10px] text-gray-400 bg-gray-900 p-2 rounded overflow-x-auto">${JSON.stringify(data, null, 2)}</pre>`; } 
+                catch(e) { dataStr = `<span class="text-red-500">Erro ao parsear dados</span>`; }
+            }
+            const el = document.createElement('div');
+            el.className = "border-b border-gray-800 pb-2";
+            el.innerHTML = `<span class="text-gray-500">[${time}]</span> <span class="font-bold text-white">${msg}</span>${dataStr}`;
+            panel.insertBefore(el, panel.firstChild);
+        }
+
+        function toggleDebug() {
+            document.getElementById('debugPanel').classList.toggle('hidden');
+        }
+
+        // --- SUPABASE SETUP ---
+        const SB_URL = 'https://sikfohqafixxxfxtcrrq.supabase.co';
+        const SB_ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InNpa2ZvaHFhZml4eHhmeHRjcnJxIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTYzMTU0MTUsImV4cCI6MjA3MTg5MTQxNX0.bxhMsYdopLEVGVOyS_BJ5PPfRvfzTeQCJaF5YNHJ0Ho';
+        
+        let supabaseClient;
+        try {
+            supabaseClient = window.supabase.createClient(SB_URL, SB_ANON);
+            logDebug("Supabase client inicializado.");
+        } catch (e) {
+            logDebug("ERRO CRÍTICO: Falha ao inicializar Supabase client", e);
+            alert("Erro crítico de sistema.");
+        }
+
+        let currentTab = '1_SEMESTRE';
+        let studentsData = [];
+        let gradesCache = {}; 
+        let saveTimeout = null;
+
+        // --- AUTH & INIT ---
+        document.addEventListener('DOMContentLoaded', async () => {
+            lucide.createIcons();
+            logDebug("DOM carregado.");
+            
+            // Tentar recuperar sessão se não existir no cliente
+            const { data: { session } } = await supabaseClient.auth.getSession();
+            if (!session) {
+                logDebug("Sessão não encontrada no cliente. Tentando recuperar do storage...");
+                const storedToken = sessionStorage.getItem('fmm_auth_token');
+                if (storedToken) {
+                    logDebug("Token encontrado no sessionStorage. Tentando setar sessão...");
+                    // Nota: setSession é assíncrono e pode não funcionar se o token for customizado sem refresh
+                    // Mas vamos tentar. Se falhar, as queries vão falhar se tiverem RLS.
+                    const { error } = await supabaseClient.auth.setSession({
+                        access_token: storedToken,
+                        refresh_token: storedToken // Hack se for o mesmo, idealmente seria um refresh real
+                    });
+                    if(error) logDebug("Falha ao restaurar sessão:", error);
+                    else logDebug("Sessão restaurada com sucesso.");
+                } else {
+                    logDebug("Nenhum token encontrado. Usuário pode não ver dados se RLS estiver ativo.");
+                }
+            } else {
+                logDebug("Sessão válida encontrada.");
+            }
+
+            setTab('1_SEMESTRE');
+            await loadMetadata();
+        });
+
+        function logout() { 
+            sessionStorage.clear(); 
+            window.location.href = 'index.html'; 
+        }
+
+        function setTab(tab) {
+            currentTab = tab;
+            logDebug("Aba alterada para: " + tab);
+            ['1_SEMESTRE', '2_SEMESTRE'].forEach(t => {
+                const btn = document.getElementById(`tab-${t}`);
+                if(t === tab) btn.className = "period-btn flex-1 lg:flex-none px-6 py-2 rounded-md text-xs font-bold transition-all bg-white text-brand-600 shadow-sm ring-1 ring-slate-200";
+                else btn.className = "period-btn flex-1 lg:flex-none px-6 py-2 rounded-md text-xs font-bold transition-all text-slate-500 hover:text-brand-600";
+            });
+            if (document.getElementById('classSelector').value && document.getElementById('subjectSelector').value) {
+                loadGradebook(); 
+            }
+        }
+
+        // --- DATA ---
+        async function loadMetadata() {
+            document.getElementById('loaderText').innerText = "Carregando turmas...";
+            logDebug("Carregando metadados...");
+            try {
+                // Turmas
+                const { data: turmas, error: errT } = await supabaseClient.from('turmas').select('id, nome').order('nome');
+                if(errT) throw errT;
+                
+                logDebug(`Turmas carregadas: ${turmas ? turmas.length : 0}`);
+                
+                const classSel = document.getElementById('classSelector');
+                classSel.innerHTML = '<option value="" disabled selected>Selecionar Turma...</option>';
+                if (turmas) {
+                    turmas.forEach(t => { 
+                        classSel.innerHTML += `<option value="${t.id}">${t.nome}</option>`; 
+                    });
+                }
+
+                // Disciplinas (Técnica)
+                const { data: disc, error: errD } = await supabaseClient.from('disciplinas').select('id, nome').eq('area', 'TECNICA').order('nome');
+                if(errD) throw errD;
+
+                logDebug(`Disciplinas Técnicas carregadas: ${disc ? disc.length : 0}`);
+
+                const subSel = document.getElementById('subjectSelector');
+                subSel.innerHTML = '<option value="" disabled selected>Selecionar Disciplina...</option>';
+                if (disc) {
+                    disc.forEach(d => { 
+                        subSel.innerHTML += `<option value="${d.id}">${d.nome}</option>`; 
+                    });
+                }
+
+            } catch(e) { 
+                console.error(e); 
+                logDebug("ERRO ao carregar metadados", e);
+                showToast("Erro ao carregar dados iniciais", "error"); 
+            } finally {
+                // Esconde o loader independentemente do resultado
+                document.getElementById('loadingOverlay').classList.add('hidden');
+            }
+        }
+
+        async function loadGradebook() {
+            const classId = document.getElementById('classSelector').value;
+            const subjectId = document.getElementById('subjectSelector').value;
+            
+            if (!classId || !subjectId) {
+                logDebug("Aguardando seleção de Turma e Disciplina...");
+                return;
+            }
+
+            logDebug(`Carregando diário... Turma: ${classId}, Disc: ${subjectId}, Periodo: ${currentTab}`);
+
+            const list = document.getElementById('gradebookBody');
+            list.innerHTML = `<tr><td colspan="10" class="p-10 text-center"><div class="inline-block animate-spin rounded-full h-8 w-8 border-t-2 border-b-2 border-fmm-blue"></div></td></tr>`;
+
+            try {
+                // 1. Buscar Alunos
+                const { data: matriculas, error: errMat } = await supabaseClient
+                    .from('matriculas')
+                    .select('id, turmas(nome), alunos!inner(ra, nome, foto_url, status_matricula)')
+                    .eq('turma_id', classId)
+                    .eq('alunos.status_matricula', 'CURSANDO')
+                    .order('aluno_ra');
+
+                if (errMat) throw errMat;
+
+                logDebug(`Alunos encontrados: ${matriculas ? matriculas.length : 0}`);
+
+                if (!matriculas || matriculas.length === 0) {
+                    list.innerHTML = '<tr><td colspan="10" class="p-10 text-center text-slate-400">Nenhum aluno encontrado nesta turma.</td></tr>';
+                    return;
+                }
+
+                matriculas.sort((a,b) => a.alunos.nome.localeCompare(b.alunos.nome));
+                
+                // 2. Buscar Notas
+                const matIds = matriculas.map(m => m.id);
+                const { data: notas, error: errNotas } = await supabaseClient
+                    .from('notas_tecnica')
+                    .select('*')
+                    .in('matricula_id', matIds)
+                    .eq('disciplina_id', subjectId)
+                    .eq('periodo', currentTab);
+
+                if (errNotas) throw errNotas;
+
+                logDebug(`Notas encontradas: ${notas ? notas.length : 0}`);
+
+                // Cache
+                gradesCache = {};
+                if (notas) {
+                    notas.forEach(n => gradesCache[n.matricula_id] = n);
+                }
+
+                studentsData = matriculas.map(m => ({
+                    id: m.id, 
+                    ra: m.alunos.ra, 
+                    nome: m.alunos.nome, 
+                    foto: formatDriveUrl(m.alunos.foto_url)
+                }));
+                
+                renderGradebook();
+
+            } catch(e) { 
+                console.error(e); 
+                logDebug("ERRO CRÍTICO no loadGradebook", e);
+                list.innerHTML = `<tr><td colspan="10" class="p-10 text-center text-red-400">Erro ao carregar dados: ${e.message}</td></tr>`; 
+            }
+        }
+
+        function renderGradebook() {
+            const tbody = document.getElementById('gradebookBody');
+            tbody.innerHTML = '';
+            
+            logDebug("Renderizando tabela...");
+
+            studentsData.forEach((s, idx) => {
+                const data = gradesCache[s.id] || {};
+                const rowBg = idx % 2 === 0 ? 'bg-white' : 'bg-slate-50/50';
+                const avatar = s.foto || `https://ui-avatars.com/api/?name=${encodeURIComponent(s.nome)}&background=random`;
+                
+                // Mapeamento correto das colunas do banco (View/Table) para UI
+                const p1 = data.p1;
+                const p2 = data.p2;
+                const mp1 = data.media_1;      // media_1 no banco
+                const rp = data.recup_parcial; // recup_parcial no banco
+                const ncons = data.conselho_semestral; // conselho_semestral no banco
+                const mp2 = data.media_2;      // media_2 no banco
+                const rf = data.recup_final_semestral; // recup_final_semestral no banco
+                const ns = data.nota_final_periodo; // nota_final_periodo no banco
+
+                const tr = document.createElement('tr');
+                tr.className = `table-row-item border-b border-slate-100 items-center transition-colors group ${rowBg}`;
+                tr.style.animation = `fadeIn 0.3s ease-out forwards ${idx * 0.02}s`;
+                tr.style.opacity = '0'; // Start invisible for animation
+
+                tr.innerHTML = `
+                    <td class="p-3 text-center text-xs font-mono font-bold text-slate-400 border-r border-transparent group-hover:border-slate-200">${s.ra}</td>
+                    <td class="p-3 text-left border-r border-transparent group-hover:border-slate-200">
+                        <div class="flex items-center gap-3">
+                            <img src="${avatar}" class="w-8 h-8 rounded-full border border-slate-200 cursor-pointer object-cover" onclick="openPhoto('${avatar}')">
+                            <div class="text-sm font-bold text-slate-700 truncate w-48" title="${s.nome}">${s.nome}</div>
+                        </div>
+                    </td>
+                    
+                    <td class="p-2 border-r border-transparent group-hover:border-slate-200">
+                        <input type="number" step="0.1" class="inp-grade ${getInpColor(p1)}" value="${p1 ?? ''}" oninput="calcTech(this, '${s.id}')" onchange="saveGrade('${s.id}', 'p1', this.value)" id="p1_${s.id}">
+                    </td>
+                    <td class="p-2 border-r border-transparent group-hover:border-slate-200">
+                        <input type="number" step="0.1" class="inp-grade ${getInpColor(p2)}" value="${p2 ?? ''}" oninput="calcTech(this, '${s.id}')" onchange="saveGrade('${s.id}', 'p2', this.value)" id="p2_${s.id}">
+                    </td>
+                    
+                    <td class="p-3 text-center border-r border-transparent group-hover:border-slate-200">
+                        <div class="text-sm font-bold text-slate-500" id="mp1_${s.id}">${fmt(mp1)}</div>
+                    </td>
+                    
+                    <td class="p-2 border-r border-transparent group-hover:border-slate-200">
+                        <input type="number" step="0.1" class="inp-grade text-orange-600 focus:border-orange-500" placeholder="-" value="${rp ?? ''}" oninput="calcTech(this, '${s.id}')" onchange="saveGrade('${s.id}', 'recup_parcial', this.value)" id="rp_${s.id}">
+                    </td>
+                    
+                    <td class="p-2 border-r border-transparent group-hover:border-slate-200">
+                        <input type="number" step="0.1" class="inp-grade text-blue-600 focus:border-blue-500" placeholder="-" value="${ncons ?? ''}" oninput="calcTech(this, '${s.id}')" onchange="saveGrade('${s.id}', 'conselho_semestral', this.value)" id="nc_${s.id}">
+                    </td>
+                    
+                    <td class="p-3 text-center border-r border-transparent group-hover:border-slate-200">
+                        <div class="text-sm font-bold text-slate-500" id="mp2_${s.id}">${fmt(mp2)}</div>
+                    </td>
+                    
+                    <td class="p-2 border-r border-transparent group-hover:border-slate-200">
+                        <input type="number" step="0.1" class="inp-grade text-orange-600 focus:border-orange-500" placeholder="-" value="${rf ?? ''}" oninput="calcTech(this, '${s.id}')" onchange="saveGrade('${s.id}', 'recup_final_semestral', this.value)" id="rf_${s.id}">
+                    </td>
+                    
+                    <td class="p-3 text-center">
+                        <div class="font-black text-lg ${getScoreColor(ns)}" id="ns_${s.id}">${fmt(ns)}</div>
+                    </td>
+                `;
+                tbody.appendChild(tr);
+            });
+        }
+
+        // CALCULO LOCAL TÉCNICO (Mapeado para IDs do DOM)
+        function calcTech(input, sid) {
+            updateInputColor(input);
+            const getV = (id) => parseFloat(document.getElementById(id).value) || 0;
+            const hasV = (id) => document.getElementById(id).value !== '';
+
+            const p1 = getV(`p1_${sid}`);
+            const p2 = getV(`p2_${sid}`);
+
+            let media_1 = 0;
+            if (hasV(`p1_${sid}`) && hasV(`p2_${sid}`)) media_1 = (p1 + p2) / 2;
+            else if (hasV(`p1_${sid}`)) media_1 = p1; 
+            document.getElementById(`mp1_${sid}`).innerText = (hasV(`p1_${sid}`)||hasV(`p2_${sid}`)) ? media_1.toFixed(1) : '-';
+
+            let provisoria = media_1;
+            if (media_1 < 6.0 && hasV(`rp_${sid}`)) {
+                const rp = getV(`rp_${sid}`);
+                const mediaRec = (media_1 + rp) / 2;
+                provisoria = Math.max(media_1, mediaRec);
+            }
+
+            const cons = getV(`nc_${sid}`);
+            let media_2 = Math.min(10, provisoria + cons);
+            document.getElementById(`mp2_${sid}`).innerText = (hasV(`p1_${sid}`)||hasV(`p2_${sid}`)) ? media_2.toFixed(1) : '-';
+
+            let nota_final_periodo = media_2;
+            if (media_2 < 6.0 && hasV(`rf_${sid}`)) {
+                const rf = getV(`rf_${sid}`);
+                const mediaRecFinal = (media_2 + rf) / 2;
+                nota_final_periodo = Math.max(media_2, mediaRecFinal);
+            }
+
+            const nsEl = document.getElementById(`ns_${sid}`);
+            nsEl.innerText = nota_final_periodo.toFixed(1);
+            nsEl.className = `font-black text-lg ${getScoreColor(nota_final_periodo)}`;
+        }
+
+        async function saveGrade(mid, field, val) {
+            const numVal = val === '' ? null : parseFloat(val);
+            const subId = document.getElementById('subjectSelector').value;
+            showSaving(true);
+            
+            // Recalcular TUDO antes de salvar
+            const getV = (id) => parseFloat(document.getElementById(id).value) || 0;
+            const hasV = (id) => document.getElementById(id).value !== '';
+            
+            const p1 = getV(`p1_${mid}`);
+            const p2 = getV(`p2_${mid}`);
+            let media_1 = (hasV(`p1_${mid}`) && hasV(`p2_${mid}`)) ? (p1+p2)/2 : p1;
+            
+            let prov = media_1;
+            if(media_1 < 6.0 && hasV(`rp_${mid}`)) prov = Math.max(media_1, (media_1+getV(`rp_${mid}`))/2);
+            let media_2 = Math.min(10, prov + getV(`nc_${mid}`));
+            
+            let nota_final_periodo = media_2;
+            if(media_2 < 6.0 && hasV(`rf_${mid}`)) nota_final_periodo = Math.max(media_2, (media_2+getV(`rf_${mid}`))/2);
+
+            // Payload para Supabase (Nomes de Colunas CORRIGIDOS)
+            let payload = { 
+                matricula_id: mid, 
+                disciplina_id: subId, 
+                periodo: currentTab, 
+                [field]: numVal,
+                // Salvar calculados
+                media_1: media_1,
+                media_2: media_2,
+                nota_final_periodo: nota_final_periodo
+            };
+            
+            logDebug(`Salvando ${field}=${numVal}`, payload);
+
+            try {
+                const { error } = await supabaseClient.from('notas_tecnica').upsert(payload, { onConflict: 'matricula_id,disciplina_id,periodo' });
+                if(error) throw error;
+                
+                // Atualizar cache
+                if (!gradesCache[mid]) gradesCache[mid] = {};
+                gradesCache[mid][field] = numVal;
+                gradesCache[mid].media_1 = media_1;
+                gradesCache[mid].media_2 = media_2;
+                gradesCache[mid].nota_final_periodo = nota_final_periodo;
+                
+                showToast("Nota salva!", "success");
+            } catch(e) {
+                console.error(e);
+                logDebug("Erro salvar:", e);
+                showToast("Erro ao salvar.", "error");
+            }
+
+            setTimeout(() => showSaving(false), 500);
+        }
+
+        function showSaving(s) { document.getElementById('savingIndicator').className = s ? 'saving-indicator visible' : 'saving-indicator'; }
+        function formatDriveUrl(url) { if(url && url.includes('drive')) return `https://lh3.googleusercontent.com/d/${url.match(/\/d\/(.*?)\//)[1]}`; return url; }
+        function fmt(v) { return (v!==null && v!==undefined) ? Number(v).toFixed(1) : '-'; }
+        function getScoreColor(v) { return (v !== undefined && v >= 6) ? 'text-accent-500' : 'text-red-600'; }
+        function getInpColor(val) { const v=parseFloat(val); if(isNaN(v)) return 'text-slate-700'; return v<6?'text-red-600 font-bold':'text-brand-600 font-bold'; }
+        function updateInputColor(inp) { inp.className = `grade-input w-full p-2 border border-slate-300 rounded ${getInputColor(inp.value)}`; }
+        function openPhoto(src) { document.getElementById('zoomedPhoto').src = src; document.getElementById('photoZoomModal').classList.remove('hidden'); }
+    </script>
+</body>
+</html>

@@ -1,0 +1,929 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <!-- Viewport Otimizado para Mobile (Sem Zoom Acidental) -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Coordenação - Fundação Matias Machline</title>
+    
+    <!-- Configurações PWA (Mobile Only) -->
+    <meta name="theme-color" content="#003c5b">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+
+    <!-- SEGURANÇA: Verifica Login -->
+    <script>
+        const params = new URLSearchParams(window.location.search);
+        const hasUrlAuth = params.get('auth') === 'success';
+        const hasSessionAuth = sessionStorage.getItem('fmm_auth_token');
+
+        if (!hasSessionAuth && !hasUrlAuth) {
+            window.location.href = 'index.html';
+        }
+    </script>
+
+    <link rel="icon" href="https://www.fundacaomatiasmachline.org.br/wp-content/uploads/2020/04/icon2.png" type="image/png">
+    
+    <!-- Bibliotecas -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&display=swap" rel="stylesheet">
+
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        fmm: { dark: '#003c5b', blue: '#00638f', green: '#80a51b', lime: '#c8d400' }
+                    },
+                    screens: {
+                        'xs': '375px', 
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        body { 
+            font-family: 'Inter', sans-serif; 
+            background-color: #f8fafc;
+            overscroll-behavior-y: none; 
+        }
+        
+        /* --- SCROLLBARS --- */
+        @media (min-width: 768px) {
+            .custom-scrollbar::-webkit-scrollbar { width: 10px; height: 10px; }
+            .custom-scrollbar::-webkit-scrollbar-track { background: #f1f5f9; }
+            .custom-scrollbar::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 5px; border: 2px solid #f1f5f9; }
+            .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+        }
+
+        @media (max-width: 767px) {
+            .custom-scrollbar::-webkit-scrollbar { display: none; }
+            .no-scrollbar::-webkit-scrollbar { display: none; }
+        }
+        
+        .horizontal-scroll {
+            overflow-x: auto;
+            white-space: nowrap;
+            -webkit-overflow-scrolling: touch;
+            scrollbar-width: none; 
+        }
+
+        /* --- STICKY --- */
+        thead th {
+            position: sticky;
+            top: 0;
+            background-color: #003c5b;
+            color: white;
+            z-index: 30; 
+            box-shadow: 0 1px 2px rgba(0,0,0,0.2);
+        }
+
+        .sticky-col-1 {
+            position: sticky; left: 0; background-color: inherit; z-index: 20; border-right: 1px solid #e2e8f0;
+        }
+        thead th.sticky-col-1 { z-index: 40; background-color: #003c5b; }
+
+        .sticky-col-2 {
+            position: sticky; left: 60px; background-color: inherit; z-index: 20; border-right: 2px solid #cbd5e1;
+            box-shadow: 4px 0 6px -2px rgba(0,0,0,0.1); 
+        }
+        @media (min-width: 640px) { .sticky-col-2 { left: 80px; } }
+        thead th.sticky-col-2 { z-index: 40; background-color: #003c5b; }
+
+        /* Modal e Loader */
+        .modal-backdrop { background-color: rgba(0, 60, 91, 0.9); backdrop-filter: blur(4px); }
+        #loadingOverlay {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(255, 255, 255, 0.95); z-index: 100;
+            display: flex; justify-content: center; align-items: center;
+            backdrop-filter: blur(5px);
+        }
+        
+        @media(hover: hover) {
+            .student-photo-trigger:hover { transform: scale(1.5); border-color: #80a51b; z-index: 50; position: relative; }
+        }
+    </style>
+</head>
+<body class="h-screen flex flex-col overflow-hidden text-slate-800">
+
+    <!-- Loader -->
+    <div id="loadingOverlay">
+        <div class="flex flex-col items-center text-center px-4">
+            <div class="animate-spin rounded-full h-12 w-12 md:h-16 md:w-16 border-t-4 border-b-4 border-fmm-blue mb-4"></div>
+            <p class="text-fmm-dark font-bold text-base md:text-lg animate-pulse">Gerando Mapão da Turma...</p>
+            <p id="loadingStatus" class="text-xs md:text-sm text-slate-500 mt-2">Aguarde um momento</p>
+        </div>
+    </div>
+
+    <!-- HEADER -->
+    <header class="bg-white border-b border-slate-200 shadow-md z-50 relative flex-shrink-0 flex flex-col">
+        <div class="flex flex-col md:flex-row md:items-center md:justify-between p-3 md:px-6 md:py-3 gap-3">
+            
+            <div class="flex items-center justify-between md:justify-start gap-3 border-b border-slate-100 md:border-0 pb-2 md:pb-0">
+                <div class="flex items-center gap-3">
+                    <img src="https://www.fundacaomatiasmachline.org.br/wp-content/uploads/2020/04/icon2.png" alt="FMM" class="h-8 w-8 md:h-10 md:w-10">
+                    <div>
+                        <h1 class="text-lg md:text-xl font-bold text-fmm-dark leading-none">Coordenação</h1>
+                        <p class="text-[10px] md:text-xs text-slate-500 mt-0.5 hidden xs:block">Conselho de Classe Digital</p>
+                    </div>
+                </div>
+                <button onclick="logout()" class="flex md:hidden items-center justify-center w-8 h-8 bg-red-50 text-red-600 rounded-full hover:bg-red-100 active:scale-95 transition" title="Sair"><i data-lucide="log-out" class="w-4 h-4"></i></button>
+            </div>
+
+            <div class="flex flex-col md:flex-row gap-3 md:items-center w-full md:w-auto">
+                <div class="flex flex-row gap-2 w-full md:w-auto">
+                    <div class="flex items-center gap-2 bg-white md:bg-slate-50 p-1 pl-3 rounded-lg border border-slate-200 shadow-sm flex-1 md:flex-none">
+                        <span class="text-[10px] font-bold text-fmm-blue uppercase tracking-wide hidden sm:inline">TURMA:</span>
+                        <select id="classSelector" class="bg-transparent border-none text-slate-700 text-sm rounded focus:ring-0 w-full md:w-40 font-semibold py-1 cursor-pointer" onchange="loadClassMap()">
+                            <option value="" disabled selected>Turma...</option>
+                        </select>
+                    </div>
+                    <div class="relative flex-1 md:w-64">
+                        <i data-lucide="search" class="absolute left-3 top-2.5 w-4 h-4 text-slate-400"></i>
+                        <input type="text" id="searchInput" placeholder="Buscar Aluno..." class="pl-9 pr-4 py-2 bg-white md:bg-slate-50 border border-slate-200 text-slate-700 text-sm rounded-lg focus:ring-2 focus:ring-fmm-blue outline-none w-full shadow-sm transition-all focus:bg-white" onkeyup="handleSearch(this.value)">
+                    </div>
+                </div>
+
+                <div class="flex items-center gap-2 overflow-x-auto horizontal-scroll md:overflow-visible pb-1 md:pb-0 w-full md:w-auto no-scrollbar">
+                    
+                    <!-- BOTÃO DE TROCA DE SISTEMA -->
+                    <a href="boletimgeral.html?auth=success" class="flex-shrink-0 flex items-center gap-2 px-3 py-2 rounded-lg border border-fmm-green/30 text-fmm-green bg-fmm-green/5 hover:bg-fmm-green/10 transition-all text-xs font-bold shadow-sm whitespace-nowrap" title="Ir para Boletim Individual">
+                        <i data-lucide="user-check" class="w-3 h-3"></i> <span class="hidden sm:inline">Boletim Indiv.</span>
+                    </a>
+
+                    <div class="h-6 w-px bg-slate-300 mx-1 flex-shrink-0 hidden md:block"></div>
+
+                    <button id="btnRiskFilter" onclick="toggleRiskFilter()" class="flex-shrink-0 flex items-center gap-2 px-3 py-2 rounded-lg border border-slate-300 text-slate-600 bg-white hover:bg-slate-50 transition-all text-xs font-bold shadow-sm whitespace-nowrap">
+                        <i data-lucide="filter" class="w-3 h-3"></i> <span class="hidden sm:inline">Filtrar</span> Risco
+                    </button>
+
+                    <div class="h-6 w-px bg-slate-300 mx-1 flex-shrink-0 hidden md:block"></div>
+
+                    <div class="flex bg-slate-100 p-1 rounded-lg flex-shrink-0 md:gap-1">
+                        <button onclick="switchPeriod('anual')" id="btn-anual" class="view-btn px-3 py-1.5 rounded text-xs font-bold transition-all shadow-sm bg-fmm-blue text-white whitespace-nowrap">Anual</button>
+                        <button onclick="switchPeriod('1_TRIMESTRE')" id="btn-1_TRIMESTRE" class="view-btn px-3 py-1.5 rounded text-xs font-bold text-slate-500 hover:text-fmm-blue whitespace-nowrap hover:bg-white/50">1º T</button>
+                        <button onclick="switchPeriod('2_TRIMESTRE')" id="btn-2_TRIMESTRE" class="view-btn px-3 py-1.5 rounded text-xs font-bold text-slate-500 hover:text-fmm-blue whitespace-nowrap hover:bg-white/50">2º T</button>
+                        <button onclick="switchPeriod('3_TRIMESTRE')" id="btn-3_TRIMESTRE" class="view-btn px-3 py-1.5 rounded text-xs font-bold text-slate-500 hover:text-fmm-blue whitespace-nowrap hover:bg-white/50">3º T</button>
+                        
+                        <div class="w-px bg-slate-300 mx-1 h-4 self-center"></div>
+                        
+                        <button onclick="switchPeriod('1_SEMESTRE_TEC')" id="btn-1_SEMESTRE_TEC" class="view-btn px-3 py-1.5 rounded text-xs font-bold text-slate-500 hover:text-fmm-green whitespace-nowrap hover:bg-white/50 flex items-center gap-1"><i data-lucide="cpu" class="w-3 h-3"></i> 1º S.Téc</button>
+                        <button onclick="switchPeriod('2_SEMESTRE_TEC')" id="btn-2_SEMESTRE_TEC" class="view-btn px-3 py-1.5 rounded text-xs font-bold text-slate-500 hover:text-fmm-green whitespace-nowrap hover:bg-white/50 flex items-center gap-1"><i data-lucide="cpu" class="w-3 h-3"></i> 2º S.Téc</button>
+                    </div>
+
+                    <button onclick="logout()" class="hidden md:flex items-center justify-center w-9 h-9 bg-red-50 text-red-600 rounded-full hover:bg-red-100 transition ml-2" title="Sair"><i data-lucide="log-out" class="w-4 h-4"></i></button>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- CONTAINER DE ROLAGEM -->
+    <main class="flex-1 overflow-hidden relative bg-slate-200 p-2 md:p-4 flex flex-col">
+        <div class="flex-1 overflow-auto custom-scrollbar bg-white rounded-lg shadow-lg border border-slate-300 relative w-full h-full touch-pan-x touch-pan-y">
+            
+            <table class="text-xs md:text-sm text-left border-collapse w-max min-w-full">
+                <thead id="tableHeader">
+                    <!-- Gerado via JS -->
+                </thead>
+                <tbody id="tableBody" class="divide-y divide-slate-200">
+                    <!-- Gerado via JS -->
+                </tbody>
+            </table>
+
+            <div id="emptyState" class="hidden absolute inset-0 flex flex-col items-center justify-center text-slate-400 bg-slate-50 z-10 p-6 text-center">
+                <div class="bg-slate-100 p-4 rounded-full mb-4">
+                    <i data-lucide="layout-list" class="w-12 h-12 text-slate-300"></i>
+                </div>
+                <h3 class="text-lg font-bold text-fmm-dark mb-1">Vamos começar?</h3>
+                <p class="text-sm">Selecione uma turma acima ou busque por um aluno.</p>
+            </div>
+        </div>
+    </main>
+
+    <!-- RODAPÉ -->
+    <footer class="bg-white border-t border-slate-200 px-4 py-2 text-[10px] md:text-xs text-slate-500 flex flex-col md:flex-row justify-between items-center flex-shrink-0 gap-2">
+        <span>&copy; 2025 Fundação Matias Machline</span>
+        <div class="flex gap-3">
+            <span class="flex items-center gap-1.5"><div class="w-2 h-2 md:w-3 md:h-3 bg-fmm-green rounded-full"></div> Aprovado</span>
+            <span class="flex items-center gap-1.5"><div class="w-2 h-2 md:w-3 md:h-3 bg-red-500 rounded-full"></div> Reprovado / Risco</span>
+        </div>
+    </footer>
+
+    <!-- MODAL DE DETALHES DO ALUNO -->
+    <div id="studentDetailModal" class="hidden fixed inset-0 z-50 flex items-center justify-center modal-backdrop p-4">
+        <div class="bg-white rounded-xl shadow-2xl w-full max-w-6xl max-h-[90vh] flex flex-col animate-fade-in overflow-hidden">
+            <!-- Header Modal -->
+            <div class="bg-fmm-dark p-4 md:p-6 flex flex-col md:flex-row justify-between items-start md:items-center gap-4 text-white">
+                <div class="flex items-center gap-4">
+                    <img id="modalAvatar" src="" class="w-12 h-12 md:w-16 md:h-16 rounded-full border-2 border-white bg-slate-200 object-cover cursor-pointer" onclick="expandPhotoFromDetail()">
+                    <div>
+                        <h2 id="modalStudentName" class="text-lg md:text-2xl font-bold leading-tight line-clamp-1">Nome do Aluno</h2>
+                        <div class="flex gap-3 text-xs md:text-sm text-yellow-300 mt-1 font-bold">
+                            <span id="modalStudentRA">RA: 0000</span>
+                            <span id="modalStudentClass">Turma</span>
+                        </div>
+                    </div>
+                </div>
+                <div class="flex items-center gap-2 w-full md:w-auto mt-2 md:mt-0">
+                    <button onclick="checkRecoveryLocation()" class="flex-1 md:flex-none bg-orange-500 hover:bg-orange-600 text-white border border-orange-600 px-4 py-2 rounded-lg transition flex items-center justify-center gap-2 text-xs md:text-sm font-bold whitespace-nowrap shadow-md">
+                        <i data-lucide="map-pin" class="w-4 h-4"></i> Locais de Prova
+                    </button>
+                    <button onclick="closeStudentModal()" class="bg-white/10 hover:bg-white/20 p-2 rounded-full transition">
+                        <i data-lucide="x" class="w-5 h-5 md:w-6 md:h-6"></i>
+                    </button>
+                </div>
+            </div>
+            <!-- Body Modal -->
+            <div class="flex-1 overflow-auto p-4 md:p-6 bg-slate-50 custom-scrollbar">
+                
+                <!-- Tabela Básica -->
+                <h3 class="text-fmm-blue font-bold mb-2 flex items-center gap-2"><i data-lucide="book-open" class="w-4 h-4"></i> Ensino Básico (Anual)</h3>
+                <div class="bg-white shadow-sm rounded-lg overflow-hidden border border-slate-200 mb-6">
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-xs md:text-sm text-left border-collapse whitespace-nowrap">
+                            <thead class="bg-slate-100 text-slate-600 uppercase text-[10px] md:text-xs font-bold border-b border-slate-200">
+                                <tr>
+                                    <th class="p-3 text-left border-r border-slate-200 w-32 md:w-48 sticky left-0 bg-slate-100 z-10 text-fmm-dark font-black">Disciplina</th>
+                                    <th class="p-1 text-center bg-blue-50 border-r border-blue-100 text-fmm-blue" colspan="5">1º Trim</th>
+                                    <th class="p-1 text-center bg-indigo-50 border-r border-indigo-100 text-indigo-800" colspan="5">2º Trim</th>
+                                    <th class="p-1 text-center bg-purple-50 border-r border-purple-100 text-purple-800" colspan="5">3º Trim</th>
+                                    <th class="p-1 text-center bg-fmm-dark text-white" colspan="3">Anual</th>
+                                </tr>
+                                <tr class="text-[9px] md:text-[10px]">
+                                    <th class="border-r border-slate-200 bg-white sticky left-0 z-10"></th>
+                                    <th class="p-1 text-center bg-blue-50 w-8 md:w-10 text-slate-700 font-bold">P1</th>
+                                    <th class="p-1 text-center bg-blue-50 w-8 md:w-10 text-slate-700 font-bold">P2</th>
+                                    <th class="p-1 text-center bg-blue-50 w-8 md:w-10 font-black text-fmm-blue">MD</th>
+                                    <th class="p-1 text-center bg-blue-50 w-8 md:w-10 text-orange-600 font-bold">REC</th>
+                                    <th class="p-1 text-center bg-blue-100 border-r border-slate-200 w-10 md:w-12 font-black text-fmm-dark">TRI</th>
+                                    
+                                    <th class="p-1 text-center bg-indigo-50 w-8 md:w-10 text-slate-700 font-bold">P1</th>
+                                    <th class="p-1 text-center bg-indigo-50 w-8 md:w-10 text-slate-700 font-bold">P2</th>
+                                    <th class="p-1 text-center bg-indigo-50 w-8 md:w-10 font-black text-fmm-blue">MD</th>
+                                    <th class="p-1 text-center bg-indigo-50 w-8 md:w-10 text-orange-600 font-bold">REC</th>
+                                    <th class="p-1 text-center bg-indigo-100 border-r border-slate-200 w-10 md:w-12 font-black text-fmm-dark">TRI</th>
+                                    
+                                    <th class="p-1 text-center bg-purple-50 w-8 md:w-10 text-slate-700 font-bold">P1</th>
+                                    <th class="p-1 text-center bg-purple-50 w-8 md:w-10 text-slate-700 font-bold">P2</th>
+                                    <th class="p-1 text-center bg-purple-50 w-8 md:w-10 font-black text-fmm-blue">MD</th>
+                                    <th class="p-1 text-center bg-purple-50 w-8 md:w-10 text-orange-600 font-bold">REC</th>
+                                    <th class="p-1 text-center bg-purple-100 border-r border-slate-200 w-10 md:w-12 font-black text-fmm-dark">TRI</th>
+                                    
+                                    <th class="p-1 text-center bg-slate-100 w-10 md:w-12 font-black text-slate-800">MD</th>
+                                    <th class="p-1 text-center bg-slate-100 w-10 md:w-12 text-orange-600 font-bold">RF</th>
+                                    <th class="p-1 text-center bg-fmm-dark text-white w-12 md:w-14 font-black">FINAL</th>
+                                </tr>
+                            </thead>
+                            <tbody id="modalGradesBody" class="divide-y divide-slate-100"></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- Tabela Técnica -->
+                <h3 class="text-fmm-green font-bold mb-2 flex items-center gap-2"><i data-lucide="cpu" class="w-4 h-4"></i> Ensino Técnico (Semestral)</h3>
+                <div class="bg-white shadow-sm rounded-lg overflow-hidden border border-slate-200">
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-xs md:text-sm text-left border-collapse whitespace-nowrap">
+                            <thead class="bg-slate-100 text-slate-600 uppercase text-[10px] md:text-xs font-bold border-b border-slate-200">
+                                <tr>
+                                    <th class="p-3 text-left w-48 text-fmm-dark font-black border-r border-slate-200">Disciplina</th>
+                                    <th class="p-3 text-center border-r border-slate-200">Semestre</th>
+                                    <th class="p-1 text-center w-12">P1</th>
+                                    <th class="p-1 text-center w-12">P2</th>
+                                    <th class="p-1 text-center w-12 font-bold text-fmm-blue">MD</th>
+                                    <th class="p-1 text-center w-12 text-orange-600">RP</th>
+                                    <th class="p-1 text-center w-12 text-blue-600">CONS</th>
+                                    <th class="p-1 text-center w-12 text-orange-600">RF</th>
+                                    <th class="p-3 text-center bg-fmm-dark text-white w-20 font-black">FINAL</th>
+                                </tr>
+                            </thead>
+                            <tbody id="modalTechBody" class="divide-y divide-slate-100"></tbody>
+                        </table>
+                    </div>
+                </div>
+
+            </div>
+            <div class="p-4 bg-slate-100 border-t border-slate-200 flex justify-end">
+                <button onclick="closeStudentModal()" class="px-6 py-3 w-full md:w-auto bg-white border border-slate-300 rounded-lg text-slate-700 font-bold hover:bg-slate-50 active:scale-95 transition">Fechar</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL FOTO ZOOM -->
+    <div id="photoZoomModal" class="hidden fixed inset-0 z-[60] flex items-center justify-center modal-backdrop p-4" onclick="closePhotoZoom()">
+        <div class="relative max-w-3xl max-h-full w-full" onclick="event.stopPropagation()">
+            <img id="zoomedPhoto" src="" class="rounded-lg shadow-2xl max-h-[80vh] w-auto mx-auto object-contain border-[4px] border-white bg-white">
+            <button onclick="closePhotoZoom()" class="absolute top-2 right-2 bg-fmm-green text-white rounded-full p-2 shadow-lg border-2 border-white active:scale-90">
+                <i data-lucide="x" class="w-6 h-6"></i>
+            </button>
+        </div>
+    </div>
+
+    <script>
+        // --- CONFIGURAÇÃO SUPABASE ---
+        const SB_URL = 'https://sikfohqafixxxfxtcrrq.supabase.co';
+        const SB_ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InNpa2ZvaHFhZml4eHhmeHRjcnJxIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTYzMTU0MTUsImV4cCI6MjA3MTg5MTQxNX0.bxhMsYdopLEVGVOyS_BJ5PPfRvfzTeQCJaF5YNHJ0Ho';
+        // Renomeado para 'supabaseClient' para evitar conflito com 'supabase' global da biblioteca
+        const supabaseClient = window.supabase.createClient(SB_URL, SB_ANON);
+
+        const REC_URL = 'https://cjxzztqzptlfpzohxttq.supabase.co';
+        const REC_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImNqeHp6dHF6cHRsZnB6b2h4dHRxIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NDc2NzM4NDAsImV4cCI6MjA2MzI0OTg0MH0.xM8wITqZCj04vGlpJZ-7On6at6FGdRjCw0FOGGAa23U';
+        const recuperacaoClient = window.supabase.createClient(REC_URL, REC_KEY);
+
+        // --- CONSTANTES ---
+        const CURRICULO_TECNICO = {
+            1: {
+                1: ['AMC', 'CEI', 'PC', 'TM'],
+                2: ['CE', 'M3DMA', 'PMF', 'POO', 'DP']
+            },
+            2: {
+                1: ['AI-I', 'DW-I', 'ILR', 'LBD', 'PM'],
+                2: ['DW-II', 'PDM-I', 'LPR', 'IPF', 'DSE-I']
+            },
+            3: {
+                1: ['AI-II', 'DJ', 'DSE-II', 'PDM-II', 'PFI', 'PFM', 'SHP'],
+                2: ['GPP', 'GPS', 'IOT E NT', 'ONST', 'PCPS', 'TS', 'VC']
+            }
+        };
+
+        // --- MATÉRIAS OCULTAS (SEM NOTA) ---
+        const HIDDEN_SUBJECTS = [
+            'ATUAL', 'BIO.APL', 'ENS.RELIG', 'FÍSICA.APL', 
+            'GEO.APL', 'HIST.APL', 'L.ING', 'P.DESP', 'QUIM.APL'
+        ];
+
+        // --- ESTADO ---
+        let basicSubjects = [];
+        let techSubjects = [];
+        let currentClassData = [];
+        let currentView = 'anual';
+        let currentTurmaName = '';
+        let currentSerieId = 1; // Default
+        let showRiskOnly = false;
+        let searchTimeout = null;
+        let currentStudentDetail = null; 
+        
+        // --- INIT ---
+        document.addEventListener('DOMContentLoaded', async () => {
+            lucide.createIcons();
+            await loadMetadata();
+            document.getElementById('loadingOverlay').style.display = 'none';
+            document.getElementById('emptyState').classList.remove('hidden');
+        });
+
+        function logout() {
+            sessionStorage.clear();
+            window.location.href = 'index.html';
+        }
+
+        function formatDriveUrl(url) {
+            if (!url) return null;
+            if (url.includes('drive.google.com') && url.includes('/file/d/')) {
+                const idMatch = url.match(/\/d\/(.*?)\//);
+                if (idMatch && idMatch[1]) return `https://lh3.googleusercontent.com/d/${idMatch[1]}`;
+            }
+            return url;
+        }
+
+        function chunkArray(array, size) {
+            const result = [];
+            for (let i = 0; i < array.length; i += size) {
+                result.push(array.slice(i, i + size));
+            }
+            return result;
+        }
+
+        async function loadMetadata() {
+            // Turmas
+            const { data: turmas } = await supabaseClient.from('turmas').select('id, nome, serie_id').order('nome');
+            const select = document.getElementById('classSelector');
+            select.innerHTML = '<option value="" disabled selected>Selecione...</option>';
+            turmas.forEach(t => {
+                const opt = document.createElement('option');
+                opt.value = t.id;
+                opt.innerText = t.nome;
+                opt.dataset.serie = t.serie_id; // Guardar série no dataset
+                select.appendChild(opt);
+            });
+
+            // Disciplinas
+            const { data: disc } = await supabaseClient.from('disciplinas').select('id, nome, area, sigla').order('nome');
+            
+            // FILTRAR MATÉRIAS OCULTAS
+            const visibleDisciplines = disc ? disc.filter(d => 
+                !HIDDEN_SUBJECTS.includes(d.sigla) && 
+                !HIDDEN_SUBJECTS.includes(d.nome)
+            ) : [];
+
+            basicSubjects = visibleDisciplines.filter(d => d.area === 'BASICA').map(d => ({...d, shortName: d.sigla || d.nome.substring(0,4).toUpperCase()}));
+            techSubjects = visibleDisciplines.filter(d => d.area === 'TECNICA').map(d => ({...d, shortName: d.sigla || d.nome}));
+        }
+
+        // --- BUSCA GLOBAL ---
+        function handleSearch(value) {
+            clearTimeout(searchTimeout);
+            if (!value) {
+                loadClassMap(); 
+                return;
+            }
+            searchTimeout = setTimeout(() => {
+                performGlobalSearch(value);
+            }, 500);
+        }
+
+        async function performGlobalSearch(term) {
+            document.getElementById('loadingOverlay').style.display = 'flex';
+            document.getElementById('emptyState').classList.add('hidden');
+
+            let query = supabaseClient
+                .from('matriculas')
+                .select(`id, turmas(nome, serie_id), alunos!inner(ra, nome, foto_url, status_matricula)`)
+                .eq('alunos.status_matricula', 'CURSANDO')
+                .limit(50);
+
+            if (!isNaN(term)) {
+                query = query.eq('alunos.ra', term);
+            } else {
+                query = query.ilike('alunos.nome', `%${term}%`);
+            }
+
+            const { data: matriculas } = await query;
+
+            if (!matriculas || matriculas.length === 0) {
+                alert('Nenhum aluno encontrado.');
+                document.getElementById('loadingOverlay').style.display = 'none';
+                return;
+            }
+
+            // Para busca global, usamos série 1 como padrão ou tentamos inferir, 
+            // mas o Mapão mistura turmas, então pode ser complexo mostrar técnico correto.
+            // Simplificação: Assume série da primeira matrícula encontrada para visualização técnica se necessário.
+            if(matriculas[0].turmas) currentSerieId = matriculas[0].turmas.serie_id;
+            
+            fetchAndRenderGrades(matriculas);
+        }
+
+        async function loadClassMap() {
+            const classSelect = document.getElementById('classSelector');
+            const classId = classSelect.value;
+            const searchInput = document.getElementById('searchInput');
+            
+            if(searchInput.value) return; 
+
+            const selectedOpt = classSelect.options[classSelect.selectedIndex];
+            currentTurmaName = selectedOpt.text;
+            currentSerieId = parseInt(selectedOpt.dataset.serie) || 1;
+
+            if (!classId) return;
+
+            document.getElementById('loadingOverlay').style.display = 'flex';
+            document.getElementById('emptyState').classList.add('hidden');
+
+            const { data: matriculas } = await supabaseClient
+                .from('matriculas')
+                .select(`id, alunos!inner (ra, nome, foto_url, status_matricula)`)
+                .eq('turma_id', classId)
+                .eq('alunos.status_matricula', 'CURSANDO')
+                .order('aluno_ra'); 
+
+            if (!matriculas) {
+                alert("Erro ao buscar alunos.");
+                document.getElementById('loadingOverlay').style.display = 'none';
+                return;
+            }
+
+            matriculas.sort((a, b) => a.alunos.nome.localeCompare(b.alunos.nome));
+            fetchAndRenderGrades(matriculas);
+        }
+
+        async function fetchAndRenderGrades(matriculas) {
+            const matriculaIds = matriculas.map(m => m.id);
+            const idBatches = chunkArray(matriculaIds, 10);
+            
+            let allNotasBasicaTrim = [];
+            let allNotasBasicaAnual = [];
+            let allNotasTecnica = [];
+
+            for (let i = 0; i < idBatches.length; i++) {
+                const batch = idBatches[i];
+                const { data: trim } = await supabaseClient.from('notas_basica').select('*').in('matricula_id', batch);
+                if (trim) allNotasBasicaTrim = allNotasBasicaTrim.concat(trim);
+
+                const { data: anual } = await supabaseClient.from('anual_basica').select('*').in('matricula_id', batch);
+                if (anual) allNotasBasicaAnual = allNotasBasicaAnual.concat(anual);
+
+                const { data: tec } = await supabaseClient.from('notas_tecnica').select('*').in('matricula_id', batch);
+                if (tec) allNotasTecnica = allNotasTecnica.concat(tec);
+            }
+
+            const mapBasicaTrim = {}; 
+            const mapBasicaAnual = {}; 
+            const mapTecnica = {};
+
+            allNotasBasicaTrim.forEach(n => {
+                if (!mapBasicaTrim[n.matricula_id]) mapBasicaTrim[n.matricula_id] = [];
+                mapBasicaTrim[n.matricula_id].push(n);
+            });
+            allNotasBasicaAnual.forEach(n => {
+                if (!mapBasicaAnual[n.matricula_id]) mapBasicaAnual[n.matricula_id] = [];
+                mapBasicaAnual[n.matricula_id].push(n);
+            });
+            allNotasTecnica.forEach(n => {
+                if(!mapTecnica[n.matricula_id]) mapTecnica[n.matricula_id] = [];
+                mapTecnica[n.matricula_id].push(n);
+            });
+
+            currentClassData = matriculas.map(m => {
+                const student = {
+                    id: m.id,
+                    ra: m.alunos.ra,
+                    nome: m.alunos.nome,
+                    turma: m.turmas ? m.turmas.nome : currentTurmaName,
+                    foto: formatDriveUrl(m.alunos.foto_url),
+                    gradesBasic: {}, 
+                    fullDataBasic: {},
+                    gradesTech: {},
+                    fullDataTech: {}
+                };
+
+                // MAPEAR BÁSICA
+                basicSubjects.forEach(s => {
+                    student.gradesBasic[s.id] = { anual: null, t1: null, t2: null, t3: null };
+                    student.fullDataBasic[s.id] = { t1: {}, t2: {}, t3: {}, anual: {} };
+                });
+
+                const sNotesAnual = mapBasicaAnual[m.id] || [];
+                const sNotesTrim = mapBasicaTrim[m.id] || [];
+
+                sNotesAnual.forEach(n => {
+                    if (student.gradesBasic[n.disciplina_id]) {
+                        student.gradesBasic[n.disciplina_id].anual = n.mf;
+                        student.fullDataBasic[n.disciplina_id].anual = n;
+                    }
+                });
+                sNotesTrim.forEach(n => {
+                    if (student.gradesBasic[n.disciplina_id]) {
+                        const key = n.periodo === '1_TRIMESTRE' ? 't1' : n.periodo === '2_TRIMESTRE' ? 't2' : 't3';
+                        student.gradesBasic[n.disciplina_id][key] = n.nt;
+                        student.fullDataBasic[n.disciplina_id][key] = n;
+                    }
+                });
+                // Calc provisório anual
+                Object.keys(student.gradesBasic).forEach(discId => {
+                    const g = student.gradesBasic[discId];
+                    if (g.anual === null) {
+                        const sum = (g.t1 || 0) + (g.t2 || 0) + (g.t3 || 0);
+                        if (sum > 0) g.anual = sum / 3; 
+                    }
+                });
+
+                // MAPEAR TÉCNICA
+                techSubjects.forEach(s => {
+                    student.gradesTech[s.id] = { s1: null, s2: null };
+                    student.fullDataTech[s.id] = { s1: {}, s2: {} };
+                });
+                const sNotesTec = mapTecnica[m.id] || [];
+                sNotesTec.forEach(n => {
+                    if (student.gradesTech[n.disciplina_id]) {
+                        const key = n.periodo === '1_SEMESTRE' ? 's1' : 's2';
+                        student.gradesTech[n.disciplina_id][key] = n.ns;
+                        student.fullDataTech[n.disciplina_id][key] = n;
+                    }
+                });
+
+                return student;
+            });
+
+            renderTable();
+            document.getElementById('loadingOverlay').style.display = 'none';
+        }
+
+        function renderTable() {
+            const thead = document.getElementById('tableHeader');
+            const tbody = document.getElementById('tableBody');
+            
+            // Decidir quais colunas mostrar
+            let columnsToShow = [];
+            const isTechnicalView = currentView.includes('SEMESTRE_TEC');
+
+            if (!isTechnicalView) {
+                // Modo Básico
+                columnsToShow = basicSubjects.map(s => ({
+                    id: s.id,
+                    label: s.shortName,
+                    tooltip: s.nome,
+                    isTech: false
+                }));
+            } else {
+                // Modo Técnico (Filtrado por Série e Semestre)
+                const semNum = currentView === '1_SEMESTRE_TEC' ? 1 : 2;
+                const curriculoSerie = CURRICULO_TECNICO[currentSerieId] || {1:[], 2:[]};
+                const siglas = curriculoSerie[semNum] || [];
+
+                // Filtrar Tech Subjects que batem com as siglas
+                columnsToShow = techSubjects.filter(s => 
+                    siglas.some(sigla => s.sigla === sigla || s.nome === sigla || s.nome.includes(sigla))
+                ).map(s => ({
+                    id: s.id,
+                    label: s.shortName,
+                    tooltip: s.nome,
+                    isTech: true
+                }));
+                
+                // Ordenar alfabeticamente
+                columnsToShow.sort((a,b) => a.label.localeCompare(b.label));
+            }
+
+            // HEADER
+            let headerHTML = `
+                <tr>
+                    <th class="sticky-col-1 px-2 py-3 w-[60px] sm:w-[80px] text-center border-r border-fmm-blue/50 text-xs sm:text-sm">RA</th>
+                    <th class="sticky-col-2 px-3 py-3 w-[200px] sm:w-[300px] text-left border-r border-fmm-blue/50 shadow-md text-xs sm:text-sm">ALUNO</th>
+            `;
+            if (columnsToShow.length === 0) {
+                headerHTML += `<th class="px-4 py-3 bg-slate-100 text-slate-500 italic font-normal">Nenhuma disciplina cadastrada para esta visão.</th>`;
+            } else {
+                columnsToShow.forEach(s => {
+                    const bgClass = s.isTech ? 'bg-fmm-green/90' : 'bg-[#003c5b]';
+                    headerHTML += `<th class="px-2 py-3 w-12 sm:w-16 text-center border-r border-white/10 text-[10px] sm:text-xs ${bgClass}" title="${s.tooltip}">${s.label}</th>`;
+                });
+            }
+            headerHTML += `</tr>`;
+            thead.innerHTML = headerHTML;
+
+            // BODY
+            let bodyHTML = '';
+            let visibleCount = 0;
+
+            currentClassData.forEach((student, idx) => {
+                // Lógica de Risco
+                let hasRisk = false;
+                if (showRiskOnly) {
+                    hasRisk = columnsToShow.some(col => {
+                        let val = null;
+                        if (!col.isTech) {
+                            const g = student.gradesBasic[col.id];
+                            if (currentView === 'anual') val = g.anual;
+                            else if (currentView === '1_TRIMESTRE') val = g.t1;
+                            else if (currentView === '2_TRIMESTRE') val = g.t2;
+                            else if (currentView === '3_TRIMESTRE') val = g.t3;
+                        } else {
+                            const g = student.gradesTech[col.id];
+                            const semKey = currentView === '1_SEMESTRE_TEC' ? 's1' : 's2';
+                            val = g[semKey];
+                        }
+                        return val !== null && val !== undefined && val < 6.0;
+                    });
+                    if (!hasRisk) return; // Skip student
+                }
+
+                const rowBg = idx % 2 === 0 ? 'bg-white' : 'bg-slate-50';
+                const avatar = student.foto || `https://ui-avatars.com/api/?name=${encodeURIComponent(student.nome)}&background=random`;
+                const displayName = student.turma ? `${student.nome} <span class="text-[10px] text-fmm-blue font-bold ml-1 hidden sm:inline">(${student.turma})</span>` : student.nome;
+
+                bodyHTML += `<tr class="${rowBg} hover:bg-yellow-50 active:bg-yellow-100 transition-colors border-b border-slate-100">`;
+                bodyHTML += `
+                    <td class="sticky-col-1 px-1 sm:px-2 py-3 text-center font-mono text-[10px] sm:text-xs font-bold text-slate-500 border-r border-slate-200 ${rowBg}">${student.ra}</td>
+                    <td class="sticky-col-2 px-2 sm:px-3 py-2 font-bold text-fmm-dark text-xs border-r border-slate-300 shadow-[4px_0_10px_-4px_rgba(0,0,0,0.1)] ${rowBg}">
+                        <div class="flex items-center gap-2 sm:gap-3">
+                            <img src="${avatar}" class="w-8 h-8 rounded-full border border-slate-300 object-cover cursor-pointer student-photo-trigger bg-white shadow-sm flex-shrink-0" onclick="openPhotoZoom('${avatar}')" title="Clique para ampliar">
+                            <button onclick="openStudentDetails('${student.id}')" class="hover:text-fmm-blue hover:underline text-left truncate flex-1 flex items-center gap-1 py-2">
+                                ${displayName}
+                            </button>
+                        </div>
+                    </td>
+                `;
+
+                if (columnsToShow.length > 0) {
+                    columnsToShow.forEach(col => {
+                        let val = null;
+                        if (!col.isTech) {
+                            const g = student.gradesBasic[col.id];
+                            if (currentView === 'anual') val = g.anual;
+                            else if (currentView === '1_TRIMESTRE') val = g.t1;
+                            else if (currentView === '2_TRIMESTRE') val = g.t2;
+                            else if (currentView === '3_TRIMESTRE') val = g.t3;
+                        } else {
+                            const g = student.gradesTech[col.id];
+                            const semKey = currentView === '1_SEMESTRE_TEC' ? 's1' : 's2';
+                            val = g[semKey];
+                        }
+
+                        const displayVal = val !== null && val !== undefined ? val.toFixed(1) : '-';
+                        const colorClass = getGradeColor(val);
+
+                        bodyHTML += `<td class="px-1 py-3 text-center border-r border-slate-100 font-mono font-bold text-xs sm:text-sm ${colorClass}">${displayVal}</td>`;
+                    });
+                } else {
+                    bodyHTML += `<td class="p-2 text-center text-slate-300">-</td>`;
+                }
+                bodyHTML += `</tr>`;
+                visibleCount++;
+            });
+
+            if (visibleCount === 0 && showRiskOnly) {
+                bodyHTML = `<tr><td colspan="${2 + columnsToShow.length}" class="p-8 text-center text-slate-500 font-bold bg-white">Nenhum aluno com notas abaixo da média nesta visualização. 🎉</td></tr>`;
+            }
+
+            tbody.innerHTML = bodyHTML;
+            lucide.createIcons();
+        }
+
+        // --- ACTIONS ---
+        function toggleRiskFilter() {
+            showRiskOnly = !showRiskOnly;
+            const btn = document.getElementById('btnRiskFilter');
+            if (showRiskOnly) {
+                btn.classList.remove('bg-white', 'text-slate-600', 'border-slate-300');
+                btn.classList.add('bg-red-500', 'text-white', 'border-red-600', 'shadow-md');
+                btn.innerHTML = '<i data-lucide="filter-x" class="w-4 h-4"></i> Risco';
+            } else {
+                btn.classList.add('bg-white', 'text-slate-600', 'border-slate-300');
+                btn.classList.remove('bg-red-500', 'text-white', 'border-red-600', 'shadow-md');
+                btn.innerHTML = '<i data-lucide="filter" class="w-4 h-4"></i> Risco';
+            }
+            lucide.createIcons();
+            renderTable();
+        }
+
+        function switchPeriod(period) {
+            currentView = period;
+            
+            // Reset styles
+            document.querySelectorAll('.view-btn').forEach(btn => {
+                btn.classList.remove('bg-fmm-blue', 'text-white', 'bg-fmm-green', 'shadow-sm');
+                btn.classList.add('text-slate-500', 'bg-transparent');
+            });
+
+            const activeBtn = document.getElementById(`btn-${period}`);
+            activeBtn.classList.remove('text-slate-500', 'bg-transparent');
+            activeBtn.classList.add('text-white', 'shadow-sm');
+            
+            if (period.includes('TEC')) {
+                activeBtn.classList.add('bg-fmm-green');
+            } else {
+                activeBtn.classList.add('bg-fmm-blue');
+            }
+
+            renderTable();
+        }
+
+        function openStudentDetails(studentId) {
+            const student = currentClassData.find(s => s.id === studentId);
+            if (!student) return;
+            currentStudentDetail = student; 
+
+            document.getElementById('modalStudentName').innerText = student.nome;
+            document.getElementById('modalStudentRA').innerText = 'RA: ' + student.ra;
+            document.getElementById('modalStudentClass').innerText = student.turma;
+            const avatar = student.foto || `https://ui-avatars.com/api/?name=${encodeURIComponent(student.nome)}&background=random`;
+            document.getElementById('modalAvatar').src = avatar;
+
+            // Renderizar Notas Básicas (Anual)
+            const tbodyBasic = document.getElementById('modalGradesBody');
+            tbodyBasic.innerHTML = '';
+            basicSubjects.forEach((sub, idx) => {
+                const data = student.fullDataBasic[sub.id]; 
+                const rowBg = idx % 2 === 0 ? 'bg-white' : 'bg-slate-50/50';
+                const fmt = (v) => (v !== null && v !== undefined) ? Number(v).toFixed(1) : '-';
+                const cls = (v) => (v !== null && v !== undefined) ? (v >= 6 ? 'text-fmm-blue font-bold' : 'text-red-500 font-bold') : 'text-slate-300';
+                
+                const t1 = data.t1 || {};
+                const t2 = data.t2 || {};
+                const t3 = data.t3 || {};
+                const an = data.anual || {};
+                let mfVal = an.mf;
+                if(mfVal === undefined || mfVal === null) {
+                    if (t1.nt && t2.nt && t3.nt) mfVal = (t1.nt + t2.nt + t3.nt) / 3;
+                }
+
+                const row = `
+                    <tr class="${rowBg} hover:bg-yellow-50 transition border-b border-slate-100">
+                        <td class="p-3 font-semibold text-fmm-dark text-xs border-r border-slate-200 sticky left-0 ${rowBg}">${sub.nome}</td>
+                        <td class="p-1 text-center text-xs text-slate-500 bg-blue-50/30 font-mono">${fmt(t1.p1)}</td>
+                        <td class="p-1 text-center text-xs text-slate-500 bg-blue-50/30 font-mono">${fmt(t1.p2)}</td>
+                        <td class="p-1 text-center text-xs text-slate-600 bg-blue-50/30 font-mono font-medium">${fmt(t1.mp1)}</td>
+                        <td class="p-1 text-center text-xs text-orange-600 bg-blue-50/30 font-mono">${fmt(t1.rt)}</td>
+                        <td class="p-1 text-center text-sm border-r border-slate-200 bg-blue-100/50 font-mono ${cls(t1.nt)}">${fmt(t1.nt)}</td>
+                        
+                        <td class="p-1 text-center text-xs text-slate-500 bg-indigo-50/30 font-mono">${fmt(t2.p1)}</td>
+                        <td class="p-1 text-center text-xs text-slate-500 bg-indigo-50/30 font-mono">${fmt(t2.p2)}</td>
+                        <td class="p-1 text-center text-xs text-slate-600 bg-indigo-50/30 font-mono font-medium">${fmt(t2.mp1)}</td>
+                        <td class="p-1 text-center text-xs text-orange-600 bg-indigo-50/30 font-mono">${fmt(t2.rt)}</td>
+                        <td class="p-1 text-center text-sm border-r border-slate-200 bg-indigo-100/50 font-mono ${cls(t2.nt)}">${fmt(t2.nt)}</td>
+                        
+                        <td class="p-1 text-center text-xs text-slate-500 bg-purple-50/30 font-mono">${fmt(t3.p1)}</td>
+                        <td class="p-1 text-center text-xs text-slate-500 bg-purple-50/30 font-mono">${fmt(t3.p2)}</td>
+                        <td class="p-1 text-center text-xs text-slate-600 bg-purple-50/30 font-mono font-medium">${fmt(t3.mp1)}</td>
+                        <td class="p-1 text-center text-xs text-orange-600 bg-purple-50/30 font-mono">${fmt(t3.rt)}</td>
+                        <td class="p-1 text-center text-sm border-r border-slate-200 bg-purple-100/50 font-mono ${cls(t3.nt)}">${fmt(t3.nt)}</td>
+                        
+                        <td class="p-1 text-center text-xs font-bold text-slate-700 bg-slate-100 font-mono">${fmt(an.mb)}</td>
+                        <td class="p-1 text-center text-xs text-orange-600 bg-slate-100 font-mono">${fmt(an.rf)}</td>
+                        <td class="p-1 text-center text-base bg-fmm-dark text-white font-mono font-bold">${fmt(mfVal)}</td>
+                    </tr>
+                `;
+                tbodyBasic.insertAdjacentHTML('beforeend', row);
+            });
+
+            // Renderizar Notas Técnicas
+            const tbodyTech = document.getElementById('modalTechBody');
+            tbodyTech.innerHTML = '';
+            
+            // Listar todas as matérias técnicas possíveis para a série (ou todas que tiver nota)
+            const tecKeys = Object.keys(student.fullDataTech);
+            let hasTech = false;
+
+            tecKeys.forEach((subjId, idx) => {
+                const sub = techSubjects.find(s => s.id === subjId);
+                if(!sub) return;
+                
+                const dataS1 = student.fullDataTech[subjId].s1;
+                const dataS2 = student.fullDataTech[subjId].s2;
+                
+                // Mostrar se tiver dados em pelo menos um semestre
+                if (dataS1.ns !== undefined || dataS2.ns !== undefined) {
+                    hasTech = true;
+                    [dataS1, dataS2].forEach((semData, i) => {
+                        // Se não tiver nota neste semestre, ignora linha se quiser economizar espaço, 
+                        // ou mostra vazio. Vamos mostrar se existe o registro no banco.
+                        if (semData.ns !== undefined) {
+                            const fmt = (v) => (v !== null && v !== undefined) ? Number(v).toFixed(1) : '-';
+                            const cls = (v) => (v !== null && v !== undefined) ? (v >= 6 ? 'text-fmm-green font-bold' : 'text-red-500 font-bold') : 'text-slate-300';
+                            
+                            const row = `
+                                <tr class="bg-white border-b border-slate-100 hover:bg-slate-50">
+                                    <td class="p-3 font-semibold text-fmm-dark text-xs border-r border-slate-200">${sub.nome}</td>
+                                    <td class="p-3 text-center border-r border-slate-200 text-xs font-bold text-slate-500">${i+1}º Semestre</td>
+                                    <td class="p-1 text-center text-xs text-slate-500 font-mono">${fmt(semData.p1)}</td>
+                                    <td class="p-1 text-center text-xs text-slate-500 font-mono">${fmt(semData.p2)}</td>
+                                    <td class="p-1 text-center text-xs text-slate-700 bg-blue-50 font-bold font-mono">${fmt(semData.mp1)}</td>
+                                    <td class="p-1 text-center text-xs text-orange-600 font-mono">${fmt(semData.rp)}</td>
+                                    <td class="p-1 text-center text-xs text-blue-600 font-mono">${fmt(semData.ncons)}</td>
+                                    <td class="p-1 text-center text-xs text-orange-600 font-mono">${fmt(semData.rf)}</td>
+                                    <td class="p-3 text-center bg-slate-800 text-white font-black text-sm">${fmt(semData.ns)}</td>
+                                </tr>
+                            `;
+                            tbodyTech.insertAdjacentHTML('beforeend', row);
+                        }
+                    });
+                }
+            });
+
+            if (!hasTech) {
+                tbodyTech.innerHTML = '<tr><td colspan="9" class="p-4 text-center text-gray-400 italic">Sem notas técnicas registradas.</td></tr>';
+            }
+
+            document.getElementById('studentDetailModal').classList.remove('hidden');
+        }
+
+        function closeStudentModal() {
+            document.getElementById('studentDetailModal').classList.add('hidden');
+        }
+
+        function getGradeColor(val) {
+            if (val === null || val === undefined) return 'text-slate-300';
+            if (val >= 6.0) return 'text-fmm-green font-bold';
+            return 'text-red-500 bg-red-50 font-bold';
+        }
+
+        async function checkRecoveryLocation() {
+            if(!currentStudentDetail) return;
+            const ra = currentStudentDetail.ra;
+            try {
+                const { data: agendamentos } = await recuperacaoClient.from('ensalamentos').select('*').eq('aluno_ra', ra);
+                if(!agendamentos || agendamentos.length === 0) {
+                    alert(`O aluno ${currentStudentDetail.nome} não possui agendamentos de recuperação.`);
+                } else {
+                    let msg = `LOCAIS DE PROVA - ${currentStudentDetail.nome}\n\n`;
+                    agendamentos.forEach(a => {
+                        const dataFmt = a.data_prova.split('-').reverse().join('/');
+                        msg += `📅 ${dataFmt} às ${a.horario} | Sala: ${a.sala}\n📚 ${a.materias_snapshot}\n\n`;
+                    });
+                    alert(msg);
+                }
+            } catch (e) {
+                console.error(e);
+                alert("Erro ao consultar sistema de recuperação.");
+            }
+        }
+
+        function openPhotoZoom(src) {
+            document.getElementById('zoomedPhoto').src = src;
+            document.getElementById('photoZoomModal').classList.remove('hidden');
+        }
+        function closePhotoZoom() {
+            document.getElementById('photoZoomModal').classList.add('hidden');
+        }
+        function expandPhotoFromDetail() {
+            const src = document.getElementById('modalAvatar').src;
+            openPhotoZoom(src);
+        }
+    </script>
+</body>
+</html>

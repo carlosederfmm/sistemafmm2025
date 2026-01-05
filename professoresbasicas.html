@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="pt-BR" class="antialiased">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Diário de Classe (Básica) | FMM</title>
+    
+    <!-- Configurações PWA -->
+    <meta name="theme-color" content="#ffffff">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+
+    <!-- SEGURANÇA -->
+    <script>
+        const params = new URLSearchParams(window.location.search);
+        const hasUrlAuth = params.get('auth') === 'success';
+        const hasSessionAuth = sessionStorage.getItem('fmm_auth_token');
+
+        if (!hasSessionAuth && !hasUrlAuth) {
+            window.location.href = 'index.html';
+        }
+    </script>
+
+    <link rel="icon" href="https://www.fundacaomatiasmachline.org.br/wp-content/uploads/2020/04/icon2.png" type="image/png">
+    
+    <!-- Bibliotecas -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: { sans: ['Inter', 'sans-serif'] },
+                    colors: {
+                        brand: { 50: '#f0f9ff', 100: '#e0f2fe', 500: '#00638f', 600: '#004e70', 900: '#003c5b' },
+                        accent: { 500: '#80a51b', 600: '#658215' }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        body { background-color: #f3f4f6; }
+        .inp-grade { width: 100%; height: 38px; text-align: center; border: 1px solid transparent; border-radius: 6px; font-weight: 600; color: #1f2937; background: transparent; transition: all 0.2s; }
+        .inp-grade:hover { background-color: #f9fafb; border-color: #e5e7eb; }
+        .inp-grade:focus { outline: none; background: white; border-color: #00638f; box-shadow: 0 0 0 3px rgba(0,99,143,0.1); transform: scale(1.02); z-index: 10; }
+        .custom-scrollbar::-webkit-scrollbar { width: 6px; }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 3px; }
+        .table-row-item:nth-child(even) { background-color: #fbfbfc; }
+        .table-row-item:hover { background-color: #f0f9ff !important; }
+        .custom-select { background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 20 20'%3e%3cpath stroke='%236b7280' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.5' d='M6 8l4 4 4-4'/%3e%3c/svg%3e"); background-position: right 0.5rem center; background-repeat: no-repeat; background-size: 1.5em 1.5em; padding-right: 2.5rem; appearance: none; }
+        #loadingOverlay { backdrop-filter: blur(5px); background: rgba(255, 255, 255, 0.8); }
+        .saving-indicator { position: fixed; bottom: 20px; right: 20px; background: #003c5b; color: white; padding: 10px 20px; border-radius: 8px; opacity: 0; pointer-events: none; transition: opacity 0.3s; z-index: 100; display: flex; gap: 10px; box-shadow: 0 4px 12px rgba(0,0,0,0.15); }
+        .saving-indicator.visible { opacity: 1; }
+    </style>
+</head>
+<body class="h-screen flex flex-col overflow-hidden text-slate-800 font-sans">
+
+    <div id="savingIndicator" class="saving-indicator">
+        <div class="animate-spin rounded-full h-4 w-4 border-2 border-white border-t-transparent"></div>
+        <span>Salvando...</span>
+    </div>
+
+    <div id="loadingOverlay" class="fixed inset-0 z-[60] flex flex-col justify-center items-center transition-opacity duration-300">
+        <div class="w-12 h-12 border-4 border-brand-100 border-t-brand-500 rounded-full animate-spin"></div>
+        <p class="mt-4 text-brand-900 font-medium animate-pulse text-sm">Carregando sistema...</p>
+    </div>
+
+    <!-- HEADER -->
+    <header class="bg-white border-b border-slate-200 shadow-sm z-30 flex-shrink-0 h-16">
+        <div class="max-w-screen-2xl mx-auto px-4 sm:px-6 h-full flex items-center justify-between">
+            <div class="flex items-center gap-4">
+                <img src="https://www.fundacaomatiasmachline.org.br/wp-content/uploads/2020/04/icon2.png" alt="FMM" class="h-8 w-8">
+                <div>
+                    <h1 class="text-base font-bold text-slate-800 leading-tight">Portal do Professor</h1>
+                    <p class="text-[10px] uppercase font-bold text-brand-500 tracking-wider">Área Básica</p>
+                </div>
+            </div>
+            <button onclick="logout()" class="p-2 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition" title="Sair"><i data-lucide="log-out" class="w-5 h-5"></i></button>
+        </div>
+    </header>
+
+    <!-- TOOLBAR -->
+    <div class="bg-white/90 backdrop-blur border-b border-slate-200 sticky top-0 z-20">
+        <div class="max-w-screen-2xl mx-auto px-4 sm:px-6 py-4 flex flex-col lg:flex-row gap-4 justify-between">
+            <div class="flex flex-col sm:flex-row gap-3 w-full lg:w-auto">
+                <div class="relative w-full sm:w-56 group">
+                    <label class="absolute -top-2 left-2 px-1 bg-white text-[10px] font-bold text-brand-500 uppercase">Turma</label>
+                    <select id="selTurma" onchange="loadGradebook()" class="custom-select w-full h-11 pl-4 border border-slate-300 rounded-lg text-sm font-medium text-slate-700 focus:border-brand-500 focus:ring-1 focus:ring-brand-500 outline-none">
+                        <option value="" disabled selected>Selecionar...</option>
+                    </select>
+                </div>
+                <div class="relative w-full sm:w-72 group">
+                    <label class="absolute -top-2 left-2 px-1 bg-white text-[10px] font-bold text-brand-500 uppercase">Disciplina</label>
+                    <select id="selDisciplina" onchange="loadGradebook()" class="custom-select w-full h-11 pl-4 border border-slate-300 rounded-lg text-sm font-medium text-slate-700 focus:border-brand-500 focus:ring-1 focus:ring-brand-500 outline-none">
+                        <option value="" disabled selected>Selecionar...</option>
+                    </select>
+                </div>
+            </div>
+            <div class="bg-slate-100 p-1 rounded-lg flex w-full lg:w-auto">
+                <button onclick="setPeriod('1_TRIMESTRE')" id="btn-1_TRIMESTRE" class="period-btn flex-1 px-4 py-2 rounded text-xs font-bold transition text-slate-500 hover:text-brand-600">1º Trim</button>
+                <button onclick="setPeriod('2_TRIMESTRE')" id="btn-2_TRIMESTRE" class="period-btn flex-1 px-4 py-2 rounded text-xs font-bold transition text-slate-500 hover:text-brand-600">2º Trim</button>
+                <button onclick="setPeriod('3_TRIMESTRE')" id="btn-3_TRIMESTRE" class="period-btn flex-1 px-4 py-2 rounded text-xs font-bold transition text-slate-500 hover:text-brand-600">3º Trim</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- TABLE AREA -->
+    <main class="flex-1 overflow-hidden relative bg-slate-50">
+        <div class="max-w-screen-2xl mx-auto h-full flex flex-col p-4 sm:p-6">
+            <div class="bg-white rounded-xl shadow-soft border border-slate-200 flex-1 flex flex-col overflow-hidden">
+                
+                <!-- Table Header -->
+                <div class="grid grid-cols-[70px_1fr_90px_90px_90px_90px_100px_90px] bg-slate-50 border-b border-slate-200 text-[11px] font-bold text-slate-500 uppercase tracking-wider sticky top-0 z-10">
+                    <div class="p-4 text-center border-r border-slate-100">RA</div>
+                    <div class="p-4 text-left border-r border-slate-100">Nome do Aluno</div>
+                    <div class="p-4 text-center bg-blue-50/30 text-brand-600 border-r border-blue-50">P1</div>
+                    <div class="p-4 text-center bg-blue-50/30 text-brand-600 border-r border-blue-50">P2</div>
+                    <div class="p-4 text-center bg-slate-100 text-slate-600 border-r border-slate-200" title="Média Parcial">M. Parc.</div>
+                    <div class="p-4 text-center bg-orange-50/30 text-orange-600 border-r border-orange-50">Recup</div>
+                    <div class="p-4 text-center bg-brand-900 text-white shadow">Final</div>
+                    <div class="p-4 text-center">Situação</div>
+                </div>
+
+                <!-- Table Body -->
+                <div id="studentsList" class="overflow-y-auto custom-scrollbar bg-white">
+                    <div class="flex flex-col items-center justify-center h-64 text-slate-400">
+                        <i data-lucide="arrow-up-circle" class="w-10 h-10 mb-2 opacity-50"></i>
+                        <span class="text-sm">Selecione Turma e Disciplina acima.</span>
+                    </div>
+                </div>
+            </div>
+            <div class="mt-4 flex justify-between text-xs text-slate-400 px-2">
+                <div class="flex gap-3"><span class="flex items-center gap-1"><div class="w-2 h-2 rounded-full bg-brand-500"></div> Aprovado</span><span class="flex items-center gap-1"><div class="w-2 h-2 rounded-full bg-red-500"></div> Retido</span></div>
+                <span>FMM &copy; 2025</span>
+            </div>
+        </div>
+    </main>
+
+    <script>
+        // --- SUPABASE ---
+        const SB_URL = 'https://sikfohqafixxxfxtcrrq.supabase.co';
+        const SB_ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InNpa2ZvaHFhZml4eHhmeHRjcnJxIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTYzMTU0MTUsImV4cCI6MjA3MTg5MTQxNX0.bxhMsYdopLEVGVOyS_BJ5PPfRvfzTeQCJaF5YNHJ0Ho';
+        const supabaseClient = window.supabase.createClient(SB_URL, SB_ANON);
+
+        let currentPeriod = '1_TRIMESTRE';
+        let currentStudents = [];
+        let gradesCache = {}; 
+        let saveTimeout = null;
+
+        document.addEventListener('DOMContentLoaded', async () => {
+            lucide.createIcons();
+            setPeriod('1_TRIMESTRE');
+            await loadMetadata();
+            document.getElementById('loadingOverlay').style.display = 'none';
+        });
+
+        function logout() { sessionStorage.clear(); window.location.href = 'index.html'; }
+
+        function setPeriod(period) {
+            currentPeriod = period;
+            document.querySelectorAll('.period-btn').forEach(btn => {
+                btn.className = "period-btn flex-1 px-4 py-2 rounded text-xs font-bold transition text-slate-500 hover:text-brand-600";
+            });
+            document.getElementById(`btn-${period}`).className = "period-btn flex-1 px-4 py-2 rounded text-xs font-bold transition bg-white text-brand-600 shadow-sm ring-1 ring-slate-200";
+            
+            if (document.getElementById('selTurma').value && document.getElementById('selDisciplina').value) {
+                loadGradebook();
+            }
+        }
+
+        async function loadMetadata() {
+            try {
+                // Turmas
+                const { data: turmas } = await supabaseClient.from('turmas').select('id, nome').order('nome');
+                const selTurma = document.getElementById('selTurma');
+                turmas.forEach(t => {
+                    let opt = document.createElement('option');
+                    opt.value = t.id; opt.text = t.nome;
+                    selTurma.appendChild(opt);
+                });
+
+                // Disciplinas (Basic)
+                const { data: discs } = await supabaseClient.from('disciplinas').select('id, nome, sigla').eq('area', 'BASICA').order('nome');
+                const hidden = ['ATUAL', 'BIO.APL', 'FÍSICA.APL', 'GEO.APL', 'HIST.APL', 'L.ING', 'P.DESP', 'QUIM.APL'];
+                const selDisc = document.getElementById('selDisciplina');
+                discs.forEach(d => {
+                    if (!hidden.some(h => d.nome.includes(h))) {
+                        let opt = document.createElement('option');
+                        opt.value = d.id; opt.text = d.nome;
+                        selDisc.appendChild(opt);
+                    }
+                });
+            } catch (error) { console.error(error); alert("Erro ao carregar dados."); }
+        }
+
+        async function loadGradebook() {
+            const turmaId = document.getElementById('selTurma').value;
+            const discId = document.getElementById('selDisciplina').value;
+            if (!turmaId || !discId) return;
+
+            const list = document.getElementById('studentsList');
+            list.innerHTML = `<div class="flex flex-col items-center justify-center h-64 text-slate-400"><div class="w-8 h-8 border-2 border-slate-200 border-t-brand-500 rounded-full animate-spin mb-2"></div><span>Buscando dados...</span></div>`;
+
+            try {
+                // 1. Fetch Students
+                const { data: matriculas } = await supabaseClient
+                    .from('matriculas')
+                    .select('id, alunos!inner(ra, nome, status_matricula)')
+                    .eq('turma_id', turmaId)
+                    .eq('alunos.status_matricula', 'CURSANDO')
+                    .order('aluno_ra');
+
+                if (!matriculas || matriculas.length === 0) {
+                    list.innerHTML = '<div class="p-12 text-center text-slate-400">Nenhum aluno encontrado nesta turma.</div>';
+                    return;
+                }
+
+                currentStudents = matriculas.map(m => ({
+                    id: m.id, ra: m.alunos.ra, nome: m.alunos.nome
+                })).sort((a,b) => a.nome.localeCompare(b.nome));
+
+                // 2. Fetch Grades
+                const matIds = currentStudents.map(s => s.id);
+                const { data: notas } = await supabaseClient
+                    .from('notas_basica')
+                    .select('*')
+                    .eq('disciplina_id', discId)
+                    .eq('periodo', currentPeriod)
+                    .in('matricula_id', matIds);
+
+                gradesCache = {};
+                if (notas) notas.forEach(n => gradesCache[n.matricula_id] = n);
+
+                renderStudentsList();
+
+            } catch (error) {
+                console.error(error);
+                list.innerHTML = '<div class="p-8 text-center text-red-400">Erro ao carregar.</div>';
+            }
+        }
+
+        function renderStudentsList() {
+            const list = document.getElementById('studentsList');
+            list.innerHTML = '';
+
+            currentStudents.forEach((aluno, index) => {
+                const g = gradesCache[aluno.id] || {};
+                const p1 = g.p1 ?? '';
+                const p2 = g.p2 ?? '';
+                const rt = g.rt ?? '';
+                
+                // Calc Local
+                const v1 = parseFloat(p1)||0, v2 = parseFloat(p2)||0;
+                const h1 = p1!=='', h2 = p2!=='';
+                let mp = (h1&&h2)?(v1+v2)/2 : (h1?v1:0);
+                let nt = g.nt !== undefined ? g.nt : mp;
+
+                const row = document.createElement('div');
+                row.className = "table-row-item grid grid-cols-[70px_1fr_90px_90px_90px_90px_100px_90px] border-b border-slate-100 items-center transition-colors group";
+                row.style.animation = `fadeIn 0.3s ease-out forwards ${index * 0.02}s`;
+                
+                row.innerHTML = `
+                    <div class="p-3 text-center text-xs font-mono font-bold text-slate-400 border-r border-transparent group-hover:border-slate-200">${aluno.ra}</div>
+                    <div class="p-3 text-left border-r border-transparent group-hover:border-slate-200"><div class="text-sm font-bold text-slate-700 truncate">${aluno.nome}</div></div>
+                    
+                    <div class="p-2 text-center border-r border-transparent group-hover:border-slate-200"><input type="number" step="0.1" class="inp-grade ${getInpColor(p1)}" value="${p1}" oninput="calcBasic(this,'${aluno.id}')" onchange="saveGrade('${aluno.id}','p1',this.value)" id="p1_${aluno.id}"></div>
+                    <div class="p-2 text-center border-r border-transparent group-hover:border-slate-200"><input type="number" step="0.1" class="inp-grade ${getInpColor(p2)}" value="${p2}" oninput="calcBasic(this,'${aluno.id}')" onchange="saveGrade('${aluno.id}','p2',this.value)" id="p2_${aluno.id}"></div>
+                    
+                    <div class="p-3 text-center border-r border-transparent group-hover:border-slate-200"><div class="text-sm font-bold text-slate-500" id="mp-${aluno.id}">${(h1||h2)?mp.toFixed(1):'-'}</div></div>
+                    
+                    <div class="p-2 text-center border-r border-transparent group-hover:border-slate-200"><input type="number" step="0.1" class="inp-grade text-orange-600 focus:border-orange-500" value="${rt}" oninput="calcBasic(this,'${aluno.id}')" onchange="saveGrade('${aluno.id}','rt',this.value)" id="rt_${aluno.id}" placeholder="-"></div>
+                    
+                    <div class="p-3 text-center border-r border-transparent group-hover:border-slate-200"><div class="font-black text-lg text-brand-900" id="nt-${aluno.id}">${g.nt!==undefined?Number(g.nt).toFixed(1):'-'}</div></div>
+                    
+                    <div class="p-3 text-center"><div id="st-${aluno.id}" class="inline-flex items-center justify-center px-2 py-1 rounded text-[10px] font-bold border ${nt>=6?'text-emerald-600 bg-emerald-50 border-emerald-100':'text-red-600 bg-red-50 border-red-100'}">${nt>=6?'APROVADO':'RETIDO'}</div></div>
+                `;
+                list.appendChild(row);
+            });
+        }
+
+        function calcBasic(inp, uid) {
+            inp.className = `inp-grade ${getInpColor(inp.value)}`;
+            const g = id => document.getElementById(id).value;
+            const v = val => val===''?0:parseFloat(val);
+            const h = val => val!=='';
+
+            const p1v = g(`p1_${uid}`), p2v = g(`p2_${uid}`), rtv = g(`rt_${uid}`);
+            const p1 = v(p1v), p2 = v(p2v), rt = v(rtv);
+
+            let mp = 0;
+            if(h(p1v) && h(p2v)) mp = (p1+p2)/2;
+            else if(h(p1v)) mp = p1;
+            
+            document.getElementById(`mp-${uid}`).innerText = (h(p1v)||h(p2v)) ? mp.toFixed(1) : '-';
+
+            let final = mp;
+            if (mp < 6.0 && h(rtv)) {
+                final = Math.max(mp, (mp + rt) / 2);
+            }
+
+            const ntEl = document.getElementById(`nt-${uid}`);
+            ntEl.innerText = final.toFixed(1);
+            
+            const stEl = document.getElementById(`st-${uid}`);
+            if (final >= 6.0) {
+                stEl.innerText = "APROVADO"; stEl.className = "inline-flex items-center justify-center px-2 py-1 rounded text-[10px] font-bold border text-emerald-600 bg-emerald-50 border-emerald-100";
+            } else {
+                stEl.innerText = "RETIDO"; stEl.className = "inline-flex items-center justify-center px-2 py-1 rounded text-[10px] font-bold border text-red-600 bg-red-50 border-red-100";
+            }
+        }
+
+        async function saveGrade(mid, field, val) {
+            const numVal = val === '' ? null : parseFloat(val);
+            const subId = document.getElementById('selDisciplina').value;
+            showSaving(true);
+
+            // CORREÇÃO: Usar a tabela correta (notas_basica) e calcular a nota final para salvar
+            // Pegar valores atuais da tela para recalcular NT final consistente antes de salvar
+            const p1Val = document.getElementById(`p1_${mid}`).value;
+            const p2Val = document.getElementById(`p2_${mid}`).value;
+            const rtVal = document.getElementById(`rt_${mid}`).value;
+            
+            // Recalcular NT (mesma lógica do calcBasic)
+            const v = vStr => vStr===''?0:parseFloat(vStr);
+            const h = vStr => vStr!=='';
+            
+            let mp = 0;
+            if(h(p1Val) && h(p2Val)) mp = (v(p1Val)+v(p2Val))/2;
+            else if(h(p1Val)) mp = v(p1Val);
+            
+            let ntFinal = mp;
+            if(mp < 6.0 && h(rtVal)) ntFinal = Math.max(mp, (mp + v(rtVal))/2);
+
+            const payload = { 
+                matricula_id: mid, disciplina_id: subId, periodo: currentPeriod, 
+                [field]: numVal,
+                nt: ntFinal // Salva a nota final calculada
+            };
+
+            const { error } = await supabaseClient.from('notas_basica').upsert(payload, { onConflict: 'matricula_id,disciplina_id,periodo' });
+            
+            if(error) { console.error(error); alert("Erro ao salvar."); }
+            else {
+                // Atualiza cache
+                const s = currentStudents.find(st => st.id === mid);
+                if (!gradesCache[mid]) gradesCache[mid] = {};
+                gradesCache[mid][field] = numVal;
+                gradesCache[mid].nt = ntFinal;
+            }
+
+            clearTimeout(saveTimeout);
+            saveTimeout = setTimeout(() => showSaving(false), 500);
+        }
+
+        function showSaving(s) { document.getElementById('savingIndicator').className = s ? 'saving-indicator visible' : 'saving-indicator'; }
+        function fmt(v) { return (v!==null && v!==undefined) ? Number(v).toFixed(1) : '-'; }
+        function getInpColor(v) { const val=parseFloat(v); if(isNaN(val)) return 'text-slate-700'; return val<6 ? 'text-red-600 font-bold' : 'text-brand-600 font-bold'; }
+        function formatDriveUrl(url) { if(url && url.includes('drive')) return `https://lh3.googleusercontent.com/d/${url.match(/\/d\/(.*?)\//)[1]}`; return url; }
+        
+        function openPhoto(src) { 
+            document.getElementById('zoomedPhoto').src = src; 
+            document.getElementById('photoZoomModal').classList.remove('hidden'); 
+        }
+    </script>
+</body>
+</html>

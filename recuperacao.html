@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Gerador de Lista - Recuperação Final</title>
+    <link rel="icon" href="https://www.fundacaomatiasmachline.org.br/wp-content/uploads/2020/04/icon2.png" type="image/png">
+    
+    <!-- Bibliotecas -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&display=swap" rel="stylesheet">
+
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        fmm: {
+                            dark: '#003c5b',
+                            blue: '#00638f',
+                            green: '#80a51b',
+                            lime: '#c8d400'
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        body { font-family: 'Inter', sans-serif; }
+    </style>
+</head>
+<body class="bg-slate-50 h-screen flex flex-col items-center justify-center text-slate-800 p-6">
+
+    <div class="w-full max-w-4xl bg-white rounded-xl shadow-xl border border-slate-200 overflow-hidden">
+        
+        <!-- Header -->
+        <div class="bg-fmm-dark p-6 text-white flex justify-between items-center">
+            <div>
+                <h1 class="text-2xl font-bold flex items-center gap-2">
+                    <i data-lucide="alert-triangle" class="text-orange-400"></i>
+                    Extrator de Recuperação Final
+                </h1>
+                <p class="text-sm text-slate-300 mt-1">Gera lista de RAs de alunos ativos pendentes de recuperação.</p>
+            </div>
+            <img src="https://www.fundacaomatiasmachline.org.br/wp-content/uploads/2024/12/FMM-2-Branco-Monocromatico.png" class="h-10 opacity-80">
+        </div>
+
+        <!-- Filtros -->
+        <div class="p-6 bg-slate-50 border-b border-slate-200 grid grid-cols-1 md:grid-cols-3 gap-4 items-end">
+            
+            <div>
+                <label class="block text-xs font-bold text-fmm-blue uppercase mb-1">Série</label>
+                <select id="serieSelect" class="w-full p-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-fmm-green outline-none font-semibold text-slate-700">
+                    <option value="" disabled selected>Selecione a Série...</option>
+                    <!-- Preenchido via JS -->
+                </select>
+            </div>
+
+            <div>
+                <label class="block text-xs font-bold text-fmm-blue uppercase mb-1">Disciplina</label>
+                <select id="subjectSelect" class="w-full p-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-fmm-green outline-none font-semibold text-slate-700">
+                    <option value="" disabled selected>Selecione a Disciplina...</option>
+                    <!-- Preenchido via JS -->
+                </select>
+            </div>
+
+            <button onclick="generateList()" id="btnGenerate" class="w-full py-2.5 bg-fmm-green hover:bg-[#6d8d16] text-white font-bold rounded-lg shadow transition flex justify-center items-center gap-2">
+                <i data-lucide="list"></i> Gerar Lista
+            </button>
+
+        </div>
+
+        <!-- Resultado -->
+        <div class="p-6 flex flex-col gap-4">
+            
+            <div class="flex justify-between items-center">
+                <h3 class="font-bold text-slate-700">RAs Encontrados: <span id="countBadge" class="bg-slate-200 px-2 py-0.5 rounded-full text-xs">0</span></h3>
+                <button onclick="copyToClipboard()" class="text-sm font-bold text-fmm-blue hover:text-fmm-dark flex items-center gap-1 transition bg-blue-50 px-3 py-1 rounded hover:bg-blue-100">
+                    <i data-lucide="copy" class="w-4 h-4"></i> Copiar RAs
+                </button>
+            </div>
+
+            <div class="relative">
+                <textarea id="resultArea" readonly 
+                    class="w-full h-64 p-4 bg-slate-100 border border-slate-300 rounded-lg font-mono text-sm focus:outline-none resize-none text-slate-700"
+                    placeholder="Selecione os filtros e clique em Gerar Lista para ver os RAs aqui..."></textarea>
+                
+                <!-- Loading Overlay -->
+                <div id="loader" class="hidden absolute inset-0 bg-white/80 flex flex-col items-center justify-center rounded-lg backdrop-blur-sm">
+                    <div class="animate-spin rounded-full h-10 w-10 border-t-4 border-b-4 border-fmm-blue mb-3"></div>
+                    <span class="text-fmm-dark font-bold text-sm animate-pulse">Buscando no banco de dados...</span>
+                </div>
+            </div>
+            
+            <p class="text-xs text-orange-600 mt-1 italic flex items-center gap-1">
+                <i data-lucide="info" class="w-3 h-3"></i>
+                Alunos com status "TRANSFERIDO" são removidos automaticamente desta lista.
+            </p>
+
+        </div>
+        
+        <!-- Footer -->
+        <div class="bg-slate-50 p-4 text-center border-t border-slate-200 text-xs text-slate-400 w-full">
+            Ferramenta Administrativa - Uso Interno FMM
+        </div>
+
+    </div>
+
+    <script>
+        // --- CONFIGURAÇÃO SUPABASE ---
+        const SB_URL = 'https://sikfohqafixxxfxtcrrq.supabase.co';
+        const SB_ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InNpa2ZvaHFhZml4eHhmeHRjcnJxIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTYzMTU0MTUsImV4cCI6MjA3MTg5MTQxNX0.bxhMsYdopLEVGVOyS_BJ5PPfRvfzTeQCJaF5YNHJ0Ho';
+        
+        // Configurado sem persistência para evitar bloqueios de iframe
+        const supabase = window.supabase.createClient(SB_URL, SB_ANON, {
+            auth: { persistSession: false }
+        });
+
+        // --- INIT ---
+        document.addEventListener('DOMContentLoaded', () => {
+            lucide.createIcons();
+            loadOptions();
+        });
+
+        // --- CARREGAR OPÇÕES ---
+        async function loadOptions() {
+            // 1. Séries
+            const { data: series } = await supabase.from('series').select('*').order('id');
+            const serieSel = document.getElementById('serieSelect');
+            if (series) {
+                series.forEach(s => {
+                    const opt = document.createElement('option');
+                    opt.value = s.id;
+                    opt.innerText = s.nome;
+                    serieSel.appendChild(opt);
+                });
+            }
+
+            // 2. Disciplinas (Básica)
+            const { data: disc } = await supabase.from('disciplinas').select('id, nome').eq('area', 'BASICA').order('nome');
+            const discSel = document.getElementById('subjectSelect');
+            if (disc) {
+                disc.forEach(d => {
+                    const opt = document.createElement('option');
+                    opt.value = d.id;
+                    opt.innerText = d.nome;
+                    discSel.appendChild(opt);
+                });
+            }
+        }
+
+        // --- GERAR LISTA ---
+        async function generateList() {
+            const serieId = document.getElementById('serieSelect').value;
+            const discId = document.getElementById('subjectSelect').value;
+            const resultArea = document.getElementById('resultArea');
+            const countBadge = document.getElementById('countBadge');
+            const loader = document.getElementById('loader');
+
+            if (!serieId || !discId) {
+                alert("Por favor, selecione a Série e a Disciplina.");
+                return;
+            }
+
+            loader.classList.remove('hidden');
+            resultArea.value = '';
+            countBadge.innerText = '0';
+
+            try {
+                // 1. Buscar Turmas da Série
+                const { data: turmas } = await supabase.from('turmas').select('id').eq('serie_id', serieId);
+                const turmaIds = turmas.map(t => t.id);
+
+                if (turmaIds.length === 0) throw new Error("Nenhuma turma encontrada para esta série.");
+
+                // 2. Buscar Matrículas (Alunos que NÃO são transferidos)
+                // Usamos !inner para filtrar na tabela 'alunos'
+                const { data: matriculas } = await supabase
+                    .from('matriculas')
+                    .select('id, aluno_ra, alunos!inner(status_matricula)')
+                    .in('turma_id', turmaIds)
+                    .neq('alunos.status_matricula', 'TRANSFERIDO'); // Filtro Crítico
+                
+                const matIds = matriculas.map(m => m.id);
+                // Mapa reverso ID -> RA para exibição rápida
+                const mapMatriculaRA = {};
+                matriculas.forEach(m => mapMatriculaRA[m.id] = m.aluno_ra);
+
+                if (matIds.length === 0) throw new Error("Nenhum aluno ativo encontrado.");
+
+                // 3. Buscar Notas Anuais (Onde MB < 6 e RF é NULL)
+                const { data: notas, error } = await supabase
+                    .from('anual_basica')
+                    .select('matricula_id, mb, rf')
+                    .eq('disciplina_id', discId)
+                    .in('matricula_id', matIds)
+                    .lt('mb', 6.0)      // Média Baixa (< 6)
+                    .is('rf', null);    // Sem nota de Recuperação Final lançada
+
+                if (error) throw error;
+
+                // 4. Processar Resultado
+                const raList = [];
+                
+                if (notas) {
+                    notas.forEach(n => {
+                        const ra = mapMatriculaRA[n.matricula_id];
+                        if (ra) raList.push(ra);
+                    });
+                }
+
+                // Ordenar RAs numéricamente
+                raList.sort((a, b) => a - b);
+
+                // Exibir (Um RA por linha)
+                resultArea.value = raList.join('\n');
+                countBadge.innerText = raList.length;
+
+                if (raList.length === 0) {
+                    resultArea.value = "Nenhum aluno encontrado em Recuperação Final para estes critérios.";
+                }
+
+            } catch (err) {
+                console.error(err);
+                alert("Erro ao gerar lista: " + err.message);
+            } finally {
+                loader.classList.add('hidden');
+            }
+        }
+
+        // --- UTILITÁRIOS ---
+        function copyToClipboard() {
+            const copyText = document.getElementById("resultArea");
+            if (!copyText.value || copyText.value.startsWith("Nenhum")) return;
+            
+            copyText.select();
+            copyText.setSelectionRange(0, 99999); /* Mobile */
+            document.execCommand("copy");
+            
+            // Feedback Visual
+            const btn = document.querySelector('button[onclick="copyToClipboard()"]');
+            const originalHTML = btn.innerHTML;
+            const originalClass = btn.className;
+            
+            btn.innerHTML = '<i data-lucide="check" class="w-4 h-4"></i> Copiado!';
+            btn.className = "text-sm font-bold text-green-700 flex items-center gap-1 transition bg-green-100 px-3 py-1 rounded border border-green-200";
+            
+            setTimeout(() => {
+                btn.innerHTML = originalHTML;
+                btn.className = originalClass;
+                lucide.createIcons();
+            }, 2000);
+        }
+    </script>
+</body>
+</html>
